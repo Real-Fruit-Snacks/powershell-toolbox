@@ -1,5 +1,5 @@
 name        = "powershell-toolbox"
-description = "A grab-bag of standalone PowerShell scripts"
+description = "PowerShell scripts that list, review and prune GitHub repos"
 
 [panel]
 kind   = "flow"

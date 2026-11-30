@@ -1,6 +1,6 @@
 # powershell-toolbox
 
-A grab-bag of my PowerShell scripts, each one standalone
+PowerShell scripts that list, review and prune GitHub repos
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/index-dark.svg">
