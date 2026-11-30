@@ -34,7 +34,8 @@ cd $HOME\Projects; git clone https://github.com/Real-Fruit-Snacks/powershell-too
 - [Project Page & Interactive Replays](https://real-fruit-snacks.github.io/powershell-toolbox/)
 - [Usage, Dry-Run Transcript, Configuration, Known Issues & Tests](docs/USAGE.md)
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+- [Issues](https://github.com/Real-Fruit-Snacks/powershell-toolbox/issues): questions and bug reports
 
 ## License
 
-MIT
+Free to use, modify, and share under the [MIT License](LICENSE).
