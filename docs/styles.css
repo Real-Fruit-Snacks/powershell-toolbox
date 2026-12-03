@@ -90,9 +90,6 @@ code, pre, kbd { font-family: var(--rfs-font-mono); font-variant-ligatures: none
   padding: .08em .35em;
   overflow-wrap: break-word;
 }
-@media (min-width: 30rem) {
-  p > code:not(.wrap-any), dd > code:not(.wrap-any), li > code:not(.wrap-any) { white-space: nowrap; }
-}
 pre { margin: 0; }
 h1, h2, h3 { margin: 0; text-wrap: balance; }
 p { margin: 0 0 1rem; text-wrap: pretty; }
