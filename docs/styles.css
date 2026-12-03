@@ -152,7 +152,7 @@ html:not(.js) .js-only, html:not(.js) .copy { display: none; }
   text-decoration: none;
   color: var(--rfs-text);
   padding-block: .25rem;
-  min-width: 0;
+  flex: none;
 }
 .brand-tile { display: block; border-radius: 6px; flex: none; }
 .brand-text {
@@ -210,17 +210,19 @@ html:not(.js) .js-only, html:not(.js) .copy { display: none; }
 :root[data-theme="light"] .theme-btn .t-dark { display: none; }
 :root[data-theme="light"] .theme-btn .t-light { display: inline; }
 
-@media (max-width: 720px) {
+@media (max-width: 880px) {
   .top-nav a:not(:last-child):not(.keep) { display: none; }
-  .top-inner { gap: .6rem; }
-  .top-nav { gap: .65rem; }
+  .top-inner { gap: .65rem; }
+  .top-nav { gap: .75rem; }
 }
 @media (max-width: 560px) {
-  .top-inner { gap: .45rem; }
-  .top-nav { gap: .55rem; font-size: .82rem; }
+  .top-inner { gap: .4rem; }
+  .brand { gap: .38rem; }
+  .brand-tile { width: 22px; height: 22px; }
+  .brand-text { font-size: .95rem; letter-spacing: .035em; }
+  .top-nav { gap: .45rem; font-size: .8rem; }
   .top-nav a:not(:last-child) { display: none; }
-  .theme-btn { padding: .38rem .52rem; font-size: .68rem; gap: .34rem; }
-  .brand-text { font-size: 1.08rem; }
+  .theme-btn { padding: .36rem .48rem; font-size: .66rem; gap: .32rem; }
 }
 
 /* ---------- Verb-Noun hyphen axis ---------- */
