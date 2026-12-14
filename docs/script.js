@@ -46,23 +46,44 @@ function press(group, button) {
 
 setTheme(root.dataset.theme);
 
-let messageTimeout;
-async function copy(source, label, ending = '') {
-  const message = document.createElement('div');
-  try {
-    await navigator.clipboard.writeText(source.textContent + ending);
-    message.textContent = '[ok] ' + label + ' copied.';
-    message.className = 'rfs-toast is-ok';
-  } catch {
-    const selection = window.getSelection();
-    selection.selectAllChildren(source);
-    message.textContent = '[!] Copy unavailable. Use your browser to copy the selected text.';
-    message.className = 'rfs-toast is-warn';
-  }
-  clearTimeout(messageTimeout);
-  $('#rfs-toast').replaceChildren(message);
-  messageTimeout = setTimeout(() => message.remove(), 4500);
+const copyButton = $('#copy');
+const copyStatus = $('#rfs-toast');
+let copyTimer;
+let copyRequest = 0;
+
+function setCopyLabel(label, icon) {
+  copyButton.querySelector('span').textContent = label;
+  copyButton.querySelector('use').setAttribute('href', 'rfs-icons.svg#rfs-i-' + icon);
 }
+function resetCopy() {
+  copyRequest++;
+  clearTimeout(copyTimer);
+  setCopyLabel('Copy command', 'copy');
+  copyButton.classList.remove('is-copied');
+  copyStatus.className = 'visually-hidden';
+  copyStatus.textContent = '';
+}
+copyButton.addEventListener('click', async () => {
+  resetCopy();
+  // A permission prompt can outlive the selected example.
+  const request = copyRequest;
+  const source = $('#command');
+  try {
+    await navigator.clipboard.writeText(source.textContent);
+  } catch {
+    if (request !== copyRequest) return;
+    window.getSelection().selectAllChildren(source);
+    setCopyLabel('Copy manually', 'alert-triangle');
+    copyStatus.className = 'rfs-toast is-warn';
+    copyStatus.textContent = '[!] Clipboard access unavailable. Copy the selected command using your browser.';
+    return;
+  }
+  if (request !== copyRequest) return;
+  setCopyLabel('Copied', 'check-circle');
+  copyButton.classList.add('is-copied');
+  copyStatus.textContent = '[ok] Command copied.';
+  copyTimer = setTimeout(resetCopy, 3000);
+});
 
 // These examples are fictional. No GitHub request or file access is needed.
 const samples = [
@@ -83,12 +104,12 @@ function el(tag, text, style) {
   return item;
 }
 function setCommand(script, args, note) {
+  resetCopy();
   const code = $('#command');
   code.replaceChildren(el('span', '.\\' + script + '.ps1', 'rfs-tok-fn'));
   for (const part of args) code.append(' ', el('span', part, part.startsWith('-') ? 'rfs-tok-kw' : 'rfs-tok-str'));
   $('#command-note').textContent = note;
 }
-$('#copy').addEventListener('click', () => copy($('#command'), 'Command'));
 function scrollable(output, label) {
   const scroll = output.scrollHeight > output.clientHeight + 1;
   if (scroll) {

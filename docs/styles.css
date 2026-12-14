@@ -191,6 +191,9 @@ td:last-child, th:last-child { padding-right:.22rem }
 .rfs-code-card { border-radius:0; border-inline:0; margin:0 }
 .rfs-code-card .rfs-code-head { padding:.68rem 1.15rem; gap:.65rem }
 .rfs-code-card .rfs-code-block { padding:1.25rem 1.55rem; font-size:.98rem; line-height:1.65 }
+#copy { min-width:min(9.7rem,100%) }
+#copy.is-copied { background:var(--rfs-code-bg); color:var(--rfs-signal); border-color:currentColor }
+#rfs-toast.is-warn { margin:0 1rem 1rem; overflow-wrap:anywhere; box-shadow:none }
 #command { font-size:inherit; white-space:pre-wrap; overflow-wrap:anywhere }
 #language { gap:.55rem }
 .command-note { color:var(--rfs-mute); padding:1rem 1.55rem; font-size:.96rem }

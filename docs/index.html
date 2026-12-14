@@ -179,9 +179,10 @@
           <div class="rfs-code-card">
             <div class="rfs-code-head">
               <span id="language"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-terminal"></use></svg> PowerShell</span>
-              <button type="button" id="copy" class="rfs-btn rfs-btn-outline rfs-btn-sm"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-copy"></use></svg> Copy command</button>
+              <button type="button" id="copy" class="rfs-btn rfs-btn-outline rfs-btn-sm"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-copy"></use></svg><span>Copy command</span></button>
             </div>
             <pre class="rfs-code-block"><code id="command"></code></pre>
+            <div id="rfs-toast" class="visually-hidden" role="status" aria-atomic="true"></div>
           </div>
           <p class="command-note" id="command-note"></p>
           <div class="visually-hidden" id="announcer" role="status" aria-atomic="true"></div>
@@ -302,6 +303,5 @@
       </div>
     </form>
   </dialog>
-  <div role="status" class="rfs-toast-region" id="rfs-toast"></div>
 </body>
 </html>
