@@ -29,6 +29,7 @@ p, li { text-wrap: pretty }
 .site-header { border-bottom: 1px solid var(--rfs-line); background: var(--rfs-bg) }
 .header-inner, .site-header nav, .brand, .site-header nav a, .actions, .footer-inner, .eyebrow { display: flex; align-items: center }
 .site-header, #page-scroll { container-type:inline-size }
+#page-scroll { scroll-padding-block:1rem }
 .site-header .download-link svg { display:none }
 .header-inner { gap: clamp(1rem,3vw,3rem); min-height: 4.6rem; justify-content: space-between }
 .brand, .site-header nav a { color: var(--rfs-text); text-decoration: none; font-weight: 700; min-height: 44px }
