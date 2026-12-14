@@ -1,18 +1,13 @@
 name: offline
 
-# Builds the release downloads with tools/build-dev-kit.ps1, then proves they work with no network,
-# on Windows PowerShell 5.1 and PowerShell 7: the dev kit is unzipped into a fresh folder, every
-# proxy points at a dead port, PSGallery is unregistered, pip's index is dead and switched off and
-# its cache is new, and offline/setup.ps1 has to load the modules from the kit at the pinned
-# versions before the lint, the Pester suite and the art check run from the kit. The offline zip of
-# the scripts gets a smoke test the same way. Run it from main before tagging a release (Actions >
-# offline > Run workflow); release.yml runs it on the tag and publishes what it built.
+# Test fresh extractions on both supported Windows shells. Block package
+# sources in these temporary VMs and use the bundled CLI test double.
 on:
   workflow_dispatch:
   workflow_call:
     inputs:
       version:
-        description: The version to name the downloads with, such as 1.1.0
+        description: The version to name the downloads with, such as 1.2.0
         type: string
         required: true
   push:
@@ -31,13 +26,13 @@ jobs:
     outputs:
       python: ${{ steps.versions.outputs.python }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Python version
         id: versions
         run: '"python=$((Import-PowerShellDataFile tools/versions.psd1).Python)" >> $env:GITHUB_OUTPUT'
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ steps.versions.outputs.python }}
 
@@ -50,11 +45,12 @@ jobs:
           ./tools/build-dev-kit.ps1 @build
           Get-Content "$env:RUNNER_TEMP/dist/SHA256SUMS.txt"
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: dist
+          name: powershell-toolbox-release
           path: ${{ runner.temp }}/dist/
           if-no-files-found: error
+          retention-days: 10
 
   offline:
     name: offline / ${{ matrix.shell }}
@@ -69,13 +65,13 @@ jobs:
         shell: ${{ matrix.shell }}
     steps:
       # No checkout: everything after this comes from the downloads.
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dist
+          name: powershell-toolbox-release
           path: ${{ runner.temp }}/dist
 
       # The toolchain the kit documents and doesn't bundle, installed while there's a network.
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ needs.build.outputs.python }}
 
@@ -171,14 +167,9 @@ jobs:
           if ($found) { throw 'PSScriptAnalyzer found problems' }
 
           Write-Host '::group::Art'
-          $art = 'docs/assets/index-dark.svg', 'docs/assets/index-light.svg', 'docs/runs.js', 'docs/index.html', 'README.md', 'docs/USAGE.md'
-          $before = $art | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash }
-          & ./offline/venv/Scripts/python.exe docs/art/make-art.py
-          if ($LASTEXITCODE) { throw 'make-art.py failed' }
-          $changed = for ($i = 0; $i -lt $art.Count; $i++) { if ((Get-FileHash -LiteralPath $art[$i]).Hash -ne $before[$i]) { $art[$i] } }
+          & ./offline/venv/Scripts/python.exe tools/check-art.py
+          if ($LASTEXITCODE) { throw 'Cover, icon or font check failed.' }
           Write-Host '::endgroup::'
-          if ($changed) { throw "make-art.py changed $($changed -join ', '): the kit's art doesn't match its recordings" }
-          'Art: make-art.py left every file as it was'
 
           $c = New-PesterConfiguration
           $c.Run.Path = './tests'
@@ -192,9 +183,19 @@ jobs:
         run: |
           [System.Net.WebRequest]::DefaultWebProxy = New-Object System.Net.WebProxy('http://127.0.0.1:9')
           Set-Location $env:RUN
-          $want = 'CHANGELOG.md', 'Get-RepoDigest.ps1', 'Get-RepoList.ps1', 'Invoke-RepoReview.ps1', 'LICENSE', 'README.md'
-          $have = @(Get-ChildItem -Recurse -File | ForEach-Object Name | Sort-Object)
+          $want = 'CHANGELOG.md', 'docs/USAGE.md', 'Get-RepoDigest.ps1', 'Get-RepoList.ps1', 'Invoke-RepoReview.ps1', 'LICENSE', 'README.md'
+          $have = @(Get-ChildItem -Recurse -File -Force | ForEach-Object {
+            $_.FullName.Substring($env:RUN.Length + 1).Replace('\', '/')
+          } | Sort-Object)
           if (($have -join ',') -ne ($want -join ',')) { throw "The zip holds $($have -join ', ')" }
+          if ((Get-Content README.md -Raw) -match '<picture>|CONTRIBUTING\.md|SECURITY\.md') {
+            throw 'The scripts ZIP refers to files outside this package.'
+          }
+          $env:RFS_PROJECTS = Join-Path $env:RUNNER_TEMP 'projects'
+          New-Item -ItemType Directory -Path "$env:RFS_PROJECTS/Example" -Force | Out-Null
+          & ./Get-RepoDigest.ps1 -Local -SummaryOnly
+          $file = Join-Path $env:RFS_PROJECTS 'repos-digest.md'
+          if ((Get-Content -LiteralPath $file -Raw) -notmatch 'Example') { throw 'Local project missing' }
           foreach ($s in Get-ChildItem -Filter '*.ps1') {
             $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile($s.FullName, [ref]$null, [ref]$errors)
@@ -204,7 +205,7 @@ jobs:
           # A real run, against the kit's stub gh instead of GitHub.
           $env:PATH = (Join-Path $env:DEV 'tests\stub') + [IO.Path]::PathSeparator + $env:PATH
           $env:RFS_TEST_FIXTURES = Join-Path $env:DEV 'tests\fixtures'
-          $env:RFS_PROJECTS = Join-Path $env:RUNNER_TEMP 'projects'
+          if ((Get-Command gh).Source -ne (Join-Path $env:DEV 'tests\stub\gh.ps1')) { throw 'Expected the bundled stub.' }
           $rows = @(& ./Get-RepoList.ps1 -Format Object)
           "Get-RepoList.ps1 with the stub gh: $($rows.Name -join ', ')"
           if ($rows.Count -ne 4) { throw "Expected the stub's 4 repos, got $($rows.Count)" }

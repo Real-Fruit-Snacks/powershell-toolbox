@@ -1,34 +1,43 @@
-name: Bug report
-description: Report a reproducible defect or platform issue
+name: Report a problem
+description: Describe a script error, export mismatch, download or page problem
 labels: ["bug"]
 body:
-  - type: textarea
-    id: summary
+  - type: markdown
     attributes:
-      label: What happened
-      description: Plain description of the input, command or action, and actual output.
-    validations:
-      required: true
-  - type: textarea
-    id: expected
+      value: Use fictional project names. Keep logs, full reports, tokens and private paths out of public issues. Use the [private reporting form](https://github.com/Real-Fruit-Snacks/powershell-toolbox/security/advisories/new) for vulnerabilities.
+  - type: dropdown
+    id: area
     attributes:
-      label: Expected behavior
-      description: What you expected to happen instead.
-    validations:
-      required: true
-  - type: textarea
-    id: repro
-    attributes:
-      label: Reproduction steps
-      placeholder: |
-        1. Run `tool --version`
-        2. Run `tool ...`
+      label: Where did the problem occur?
+      options:
+        - Get-RepoList
+        - Get-RepoDigest
+        - Invoke-RepoReview
+        - Release ZIP or developer kit
+        - Project page or documentation
     validations:
       required: true
   - type: input
     id: env
     attributes:
-      label: OS and version
-      placeholder: "Windows 11 24H2 / Rust 1.84 / tool v1.0.0"
+      label: Version and environment
+      description: Include the operating system and PowerShell version or browser.
+      placeholder: "Toolbox 1.2.0, Windows 11, PowerShell 7.7"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Give the smallest example. Use -WhatIf for reviews.
+      placeholder: |
+        1. Run .\Get-RepoList.ps1 -Format CSV
+        2. Check the first line
+    validations:
+      required: true
+  - type: textarea
+    id: difference
+    attributes:
+      label: What happened and what did you expect?
     validations:
       required: true

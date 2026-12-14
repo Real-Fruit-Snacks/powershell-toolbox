@@ -45,6 +45,11 @@ Describe 'Every script' {
         Get-CommonBlock $Path | Should -Not -BeNullOrEmpty
     }
 
+    It '<Name> prints help and version before looking for gh' -ForEach $scripts {
+        & $Path -Version | Should -BeExactly "$([IO.Path]::GetFileNameWithoutExtension($Name)) v1.2.0"
+        & $Path -Help | Should -Match ([regex]::Escape($Name))
+    }
+
     It 'all carry the same rfs-common block' {
         $blocks = @($all | ForEach-Object { Get-CommonBlock $_.FullName } | Sort-Object -Unique)
         $blocks.Count | Should -Be 1
@@ -70,17 +75,27 @@ Describe 'Write-Ink' {
         $record.MessageData.ForegroundColor | Should -Not -Be 'Green'
     }
 
-    It 'uses Mint for mint in Nightshift' {
+    It 'uses Mint on a dark terminal and plain text in a pipe' {
         $record = Write-Ink 'ok' mint 6>&1
-        if ($Host.UI.SupportsVirtualTerminal) { $record.MessageData.Message | Should -Match '38;2;61;220;151m' }
+        if ([Console]::IsOutputRedirected -or $env:TERM -eq 'dumb' -or $env:NO_COLOR) {
+            $record.MessageData.Message | Should -BeExactly 'ok'
+        } elseif ($Host.UI.SupportsVirtualTerminal) { $record.MessageData.Message | Should -Match '38;2;61;220;151m' }
         else { $record.MessageData.ForegroundColor | Should -Be 'Green' }
     }
 
-    It 'switches to Dayshift values with RFS_THEME=dayshift' {
+    It 'honors the light theme without coloring redirected text' {
         $env:RFS_THEME = 'Dayshift'
         $record = Write-Ink 'ok' mint 6>&1
-        if ($Host.UI.SupportsVirtualTerminal) { $record.MessageData.Message | Should -Match '38;2;18;114;71m' }
+        if ([Console]::IsOutputRedirected -or $env:TERM -eq 'dumb' -or $env:NO_COLOR) {
+            $record.MessageData.Message | Should -BeExactly 'ok'
+        } elseif ($Host.UI.SupportsVirtualTerminal) { $record.MessageData.Message | Should -Match '38;2;18;114;71m' }
         else { $record.MessageData.ForegroundColor | Should -Be 'DarkGreen' }
+    }
+
+    It 'keeps untrusted terminal text to one line without escape characters' {
+        $env:NO_COLOR = '1'
+        $record = Write-Ink "a`n$([char]27)[1m" steel 6>&1
+        $record.MessageData.Message | Should -BeExactly 'a  [1m'
     }
 
     It 'rejects inks outside the palette' {

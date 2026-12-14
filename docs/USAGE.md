@@ -1,93 +1,84 @@
-# powershell-toolbox Usage, Configuration & Tests
+# PowerShell Toolbox guide
 
-Install options, dry-run transcript, configuration variables, tested environments, known issues, and Pester test commands for `powershell-toolbox`.
+Each script works independently in Windows PowerShell 5.1 and PowerShell 7. Use the [sample workspace](https://real-fruit-snacks.github.io/powershell-toolbox/#scripts) to try fictional projects without signing in. The examples on this page run on your machine.
 
-## Taking One Script or Offline Zip
+## Check the download
 
-Each script stands alone: copy one out and it still runs:
+Get `powershell-toolbox-1.2.0-offline.zip` and `SHA256SUMS.txt` from [release v1.2.0](https://github.com/Real-Fruit-Snacks/powershell-toolbox/releases/tag/v1.2.0). Open PowerShell in your download folder. This comparison stops before extraction if the file differs.
 
 ```powershell
-iwr https://raw.githubusercontent.com/Real-Fruit-Snacks/powershell-toolbox/main/Get-RepoList.ps1 -OutFile Get-RepoList.ps1
+$zip = 'powershell-toolbox-1.2.0-offline.zip'
+$line = @(Get-Content .\SHA256SUMS.txt | Where-Object { ($_ -split '\s+')[-1].TrimStart('*') -eq $zip })
+if ($line.Count -ne 1 -or (Get-FileHash -Algorithm SHA256 $zip).Hash -ne ($line[0] -split '\s+')[0]) {
+    throw 'Check the ZIP and the checksum list. Download the matching pair again.'
+}
+Expand-Archive -LiteralPath $zip -DestinationPath .\toolbox
+Set-Location .\toolbox\powershell-toolbox-1.2.0
+.\Get-RepoDigest.ps1 -Version
 ```
 
-To install without git, download `powershell-toolbox-<version>-offline.zip` from the [latest release](https://github.com/Real-Fruit-Snacks/powershell-toolbox/releases/latest), `Unblock-File` it, and unzip into `$HOME\Projects`. They still need the [GitHub CLI](https://cli.github.com/) (`winget install GitHub.cli`, then `gh auth login`) and network access when they run.
+Use a fresh destination when upgrading. Keep your earlier scripts and reports until the new copy works. If your computer blocks the scripts, follow your organization's policy for running reviewed PowerShell files.
 
-`Get-Help .\<script>.ps1 -Full` lists every parameter. If execution policy blocks a script: `powershell -ExecutionPolicy Bypass -File .\Get-RepoList.ps1`.
+## Choose a projects folder
 
-## A Dry Run First
+By default the scripts look in `$HOME\Projects`. Set `RFS_PROJECTS` in the current window to change both the scan location for `-Local` and the base for relative report or log paths. An absolute output path takes precedence. A report replaces a file with the same name. Review logs append instead.
 
-`Invoke-RepoReview.ps1` is the only script that changes anything on GitHub. With `-WhatIf` it walks the same list, prints what it would do, and changes nothing. A real run against public repos, largest first (`K`, `A`, `Q`):
-
-<!-- run:review -->
-```text
-PS> .\Invoke-RepoReview.ps1 -SortBy size -WhatIf
-Fetching repos
-
-Reviewing 16 repos, sorted by size. Dry run: nothing will change.
-Log: C:\Users\you\Projects\repo-review-20261122-214212.log
-
-----------------------------------------------------------------------
-[1/16] Real-Fruit-Snacks/open-file
-   public   28.4 MB   last push 2026-11-16 (6 days ago)
-   Learn and play chess in your browser, offline
-   https://github.com/Real-Fruit-Snacks/open-file
-
-   [D] delete   [A] archive   [K] keep   [O] open in browser   [Q] quit  k
-
-----------------------------------------------------------------------
-[2/16] Real-Fruit-Snacks/certapi
-   public   7.1 MB    last push 2026-11-22 (0 days ago)
-   mTLS API client for the Windows certificate store
-   https://github.com/Real-Fruit-Snacks/certapi
-
-   [D] delete   [A] archive   [K] keep   [O] open in browser   [Q] quit  a
-What if: Performing the operation "Archive repository" on target "Real-Fruit-Snacks/certapi".
-
-----------------------------------------------------------------------
-[3/16] Real-Fruit-Snacks/rfs-brand
-   public   3.6 MB    last push 2026-11-22 (0 days ago)
-   RFS brand, profile art and repo templates
-   https://github.com/Real-Fruit-Snacks/rfs-brand
-
-   [D] delete   [A] archive   [K] keep   [O] open in browser   [Q] quit  q
-
-Stopped. Deleted: 0  Archived: 0  Kept: 1  Failed: 0  Remaining: 14
-Log: C:\Users\you\Projects\repo-review-20261122-214212.log
+```powershell
+$env:RFS_PROJECTS = Join-Path $HOME 'Projects'
+.\Get-RepoDigest.ps1 -Local -SummaryOnly -OutFile inventory.md
 ```
-<!-- /run:review -->
 
-Delete asks a second time: you type the repo name exactly, and case counts. Every decision goes to the log, `WHATIF` included.
+This lists the names of direct subfolders, including projects without Git. To scan another parent directory without changing where reports go, use `-LocalRoot`. Use `-Help` on any script to see all options.
 
-## Configuration
+## List repositories
 
-| Variable | Effect |
+For GitHub operations, install [GitHub CLI](https://cli.github.com/), sign in with `gh auth login` if needed, and check `gh auth status`. Review the active account and host. The scripts use the existing CLI session.
+
+```powershell
+.\Get-RepoList.ps1 -Format Markdown -OutFile repos.md
+.\Get-RepoList.ps1 -ExcludeForks -Format CSV -OutFile sources.csv
+.\Get-RepoList.ps1 -Format JSON
+.\Get-RepoList.ps1 -Format Object | Where-Object Archived | Select-Object Name, Pushed
+```
+
+The default table adapts to terminal width. `-Json` is a shortcut for `-Format JSON`. Object output stays in the pipeline, or saves to CLIXML with `-OutFile`. With no matches you get an empty JSON array or just the CSV header. Add `-Owner` to choose an account or organization. The list and review scripts request 1,000 repositories by default. Increase `-Limit` up to 10,000.
+
+## Collect project notes
+
+```powershell
+.\Get-RepoDigest.ps1 -GitHub -Local -SummaryOnly -OutFile overview.md
+.\Get-RepoDigest.ps1 -GitHub -MaxReadmeChars 1200 -OutFile notes.md
+```
+
+- `-SummaryOnly` lists GitHub metadata and local project names. It skips README requests, Git history and local file scans. Even a summary may contain private names or descriptions.
+- A full digest can include README excerpts, paths, remotes and commit messages. Check the file before sharing. Each README is limited to 8,000 characters by default.
+- The GitHub digest requests up to 1,000 repositories. It skips forks and archived projects unless you add `-IncludeForks` or `-IncludeArchived`. A full report fetches the file list and README for each project, so large accounts may hit service limits.
+- Read warnings in the terminal and the report. A failed request leaves a note. An unavailable README with a 404 response is treated as missing.
+
+## Review one at a time
+
+```powershell
+.\Invoke-RepoReview.ps1 -SortBy pushed -WhatIf
+```
+
+Review starts with the oldest push. Use `-SortBy size` for largest first or `-SortBy name` for alphabetical order. Forks and archives are excluded by default. Press a key and then Enter.
+
+| Key | Action |
 |---|---|
-| `RFS_PROJECTS` | Your projects folder. Default `$HOME\Projects` (`C:\Users\<you>\Projects`). Relative `-OutFile` / `-LogPath` values land here; absolute paths are used as given. |
-| `RFS_THEME=light` | Light-terminal palette (`light` or `dayshift`). Dark (`LX 263`) is the default. |
-| `NO_COLOR=1` | Plain text, no color at all ([no-color.org](https://no-color.org)) |
+| K | Keep the project and continue. |
+| O | Open the project in a browser on a live run. The web example shows sample details. |
+| A | Preview archiving. A live archive requires a separate yes. |
+| D | Type the exact repository name, including capitalization. Press Enter without a name to cancel. |
+| Q | Stop and print the counts and log location. |
 
-To set a different projects folder permanently: `[Environment]::SetEnvironmentVariable('RFS_PROJECTS', 'D:\code', 'User')`, then open a new window.
+**Keep `-WhatIf` while practicing.** A preview still reads repository information and writes a local `repo-review-*.log`. Simulated changes are marked `WHATIF`. Choose `-LogPath` for a specific location.
 
-## Tested On
+Without `-WhatIf`, confirmed actions change GitHub immediately. Deletion cannot be undone by the script. Check the full owner and repository name and keep a backup before making changes. If a request fails, check your current access. The script never asks GitHub to increase your permissions.
 
-- Windows Server 2025 · Windows PowerShell 5.1 and PowerShell 7.6, and Ubuntu 24.04 · PowerShell 7.6: [CI](../.github/workflows/ci.yml) runs the Pester suite (Pester 5.7.1) on every push against a stub `gh` (`tests/stub/gh.ps1`)
-- Windows 11 · Windows PowerShell 5.1 · gh 2.102: the recorded runs above and on the project page
-- *Not* tested: macOS (should behave like Linux, unverified)
+## Terminal output
 
-## Known Issues
+Use `$env:RFS_THEME = 'light'` for a light terminal, or `$env:NO_COLOR = '1'` for plain text. The scripts also use plain text for redirected output and `TERM=dumb`. Run `-Version` or `-Help` without a GitHub session.
 
-- Deleting needs the `delete_repo` scope on your `gh` token. `Invoke-RepoReview.ps1` offers to add it (`gh auth refresh -h github.com -s delete_repo`). Tokens that don't list their scopes (such as fine-grained ones) skip the check, and a missing scope only shows up when a delete fails.
-- Delete has no undo here. GitHub keeps most deleted repos restorable for 90 days (Settings › Repositories › Deleted repositories); forks and repos that were part of a fork network can't be restored there.
-- `Get-RepoDigest.ps1 -GitHub` makes two API calls per repo (file list and README). At the 1,000-repo cap that is 2,000 of GitHub's 5,000 requests an hour, so a third run within the hour can hit the limit.
-- All three fetch at most 1,000 repos by default (`-Limit` on two of them; the digest is fixed at 1,000).
-- In an old `conhost` window without VT support, output falls back to the nearest 16 console colors.
+With `powershell -File` or `pwsh -File`, success returns 0, runtime errors return 1 and usage checks inside the scripts return 2. PowerShell handles unknown flags or invalid parameter values before script code runs and may return its own error code. In a PowerShell pipeline the scripts preserve objects and exceptions.
 
-## Tests & Art
-
-```powershell
-Install-Module Pester -MinimumVersion 5.5 -Scope CurrentUser -SkipPublisherCheck
-Install-Module PSScriptAnalyzer -Scope CurrentUser
-Invoke-Pester ./tests
-```
-
-The README cover and runs on the project page are generated from recordings in [`docs/art`](art): `Record-Runs.ps1` records real runs, `make-art.py` draws them, and CI fails if committed files drift.
+[How it works](https://github.com/Real-Fruit-Snacks/powershell-toolbox/blob/main/docs/DESIGN.md) · [Test and build](https://github.com/Real-Fruit-Snacks/powershell-toolbox/blob/main/CONTRIBUTING.md) · [Private reporting](https://github.com/Real-Fruit-Snacks/powershell-toolbox/security/advisories/new)

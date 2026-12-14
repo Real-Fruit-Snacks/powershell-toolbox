@@ -1,21 +1,9 @@
-name        = "powershell-toolbox"
-description = "PowerShell scripts that list, review and prune GitHub repos"
+# Run python tools/cover.py to render both covers and the social preview.
+name = "PowerShell Toolbox"
+description = "List GitHub repos, build a digest and review each project"
 
 [panel]
-kind   = "flow"
-status = ["ok one at a time: keep, archive or delete"]
-
-[panel.input]
-label = "GitHub Repos"
-note  = "via gh login"
-chips = ["every repo gh sees"]
-tone  = "steel-ink"
-
-[panel.tool]
-label = "powershell-toolbox"
-
-[panel.output]
-label = "Triage Action"
-note  = "standalone"
-chips = ["keep", "archive", "delete"]
-tone  = "mint"
+kind = "art"
+file = "landscape-dark.svg"
+file_light = "landscape-light.svg"
+bleed = true

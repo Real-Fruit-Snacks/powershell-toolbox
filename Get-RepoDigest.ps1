@@ -1,9 +1,11 @@
 <#
 .SYNOPSIS
-Builds one Markdown digest of your repos, GitHub and/or local, READMEs included.
+Save a Markdown report on GitHub repositories or local folders.
 
 .DESCRIPTION
-Made for handing a whole set of repos to an LLM as a single upload.
+Start with -SummaryOnly for an inventory. A full report can contain private
+repositories, absolute paths, commit messages and README text. Review the file
+before sharing it. The script never uploads a report.
 
 For GitHub repos (through the gh CLI) it writes a summary table, then per repo
 the metadata, topics, top-level file list and README. For local folders it
@@ -13,6 +15,12 @@ count and the README.
 
 .PARAMETER GitHub
 Include GitHub repos. Needs gh, logged in with `gh auth login`.
+
+.PARAMETER Help
+Show the full command reference without using GitHub. Also accepts --help.
+
+.PARAMETER Version
+Show the version and exit. Also accepts --version.
 
 .PARAMETER Owner
 GitHub user or org for -GitHub. Defaults to the account gh is logged in as.
@@ -28,6 +36,10 @@ Other folders whose top-level subfolders are treated as projects. Combines with 
 Where to write the digest. Default: repos-digest.md in your projects folder. A
 relative path goes in the projects folder; an absolute path is used as given.
 
+.PARAMETER SummaryOnly
+Write the GitHub summary table and local folder names only. Skip README requests,
+local file scans, paths, Git history and remotes. Names and descriptions may be private.
+
 .PARAMETER MaxReadmeChars
 Cut each README after this many characters. Default 8000.
 
@@ -36,6 +48,10 @@ Include archived GitHub repos. Skipped by default.
 
 .PARAMETER IncludeForks
 Include forked GitHub repos. Skipped by default.
+
+.EXAMPLE
+.\Get-RepoDigest.ps1 -Local -SummaryOnly
+Save a short inventory without reading the files inside each project.
 
 .EXAMPLE
 .\Get-RepoDigest.ps1 -GitHub
@@ -61,41 +77,69 @@ param(
     [ValidateRange(1, 1000000)]
     [int]      $MaxReadmeChars = 8000,
     [switch]   $IncludeArchived,
-    [switch]   $IncludeForks
+    [switch]   $IncludeForks,
+    [switch]   $SummaryOnly,
+    [Alias('-Help')] [switch] $Help,
+    [Alias('-Version')] [switch] $Version
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 #region rfs-common -- identical in every script; tests/Common.Tests.ps1 fails if they drift
+# Each script is a complete download. Keep status messages off the object pipeline.
 function Write-Ink {
-    # One line of console output in the RFS palette. Nightshift unless RFS_THEME=dayshift.
-    # 24-bit color when the host understands VT sequences, the nearest ConsoleColor
-    # otherwise, plain text when NO_COLOR is set.
     [CmdletBinding()]
     param(
         [Parameter(Position = 0)] [AllowEmptyString()] [string] $Text = '',
-        [Parameter(Position = 1)] [ValidateSet('text', 'mute', 'ember', 'amber', 'mint')] [string] $Ink = 'text',
+        [Parameter(Position = 1)] [ValidateSet('text', 'mute', 'steel', 'ember', 'amber', 'mint', 'fault')] [string] $Ink = 'text',
         [switch] $NoNewline
     )
-    $dayshift = "$env:RFS_THEME" -ieq 'dayshift' -or "$env:RFS_THEME" -ieq 'light'
-    if ($env:NO_COLOR) { Write-Host $Text -NoNewline:$NoNewline; return }
+    # Display descriptions on one line. A repository's text is never a terminal command.
+    $Text = $Text -replace '[\x00-\x1f\x7f-\x9f]', ' '
+    if ($env:NO_COLOR -or $env:TERM -eq 'dumb' -or [Console]::IsOutputRedirected) {
+        Write-Host $Text -NoNewline:$NoNewline
+        return
+    }
+    $light = $env:RFS_THEME -in 'dayshift', 'light'
     if ($Host.UI.SupportsVirtualTerminal) {
-        $rgb = if ($dayshift) {
-            @{ text = '13;16;22'; mute = '82;91;105'; ember = '173;61;10'; amber = '136;88;0'; mint = '18;114;71' }
+        $rgb = if ($light) {
+            @{ text = '13;16;22'; mute = '82;91;105'; steel = '22;70;105'; ember = '173;61;10'; amber = '136;88;0'; mint = '18;114;71'; fault = '185;28;46' }
         } else {
-            @{ text = '244;245;248'; mute = '179;181;192'; ember = '255;146;84'; amber = '255;194;71'; mint = '61;220;151' }
+            @{ text = '244;245;248'; mute = '179;181;192'; steel = '116;184;232'; ember = '255;146;84'; amber = '255;194;71'; mint = '61;220;151'; fault = '255;92;108' }
         }
         $esc = [char]27
         Write-Host "$esc[38;2;$($rgb[$Ink])m$Text$esc[0m" -NoNewline:$NoNewline
     } else {
-        $console = if ($dayshift) {
-            @{ text = 'Black'; mute = 'DarkGray'; ember = 'DarkRed'; amber = 'DarkYellow'; mint = 'DarkGreen' }
+        $colors = if ($light) {
+            @{ text = 'Black'; mute = 'DarkGray'; steel = 'DarkBlue'; ember = 'DarkRed'; amber = 'DarkYellow'; mint = 'DarkGreen'; fault = 'DarkRed' }
         } else {
-            @{ text = 'Gray'; mute = 'DarkGray'; ember = 'DarkYellow'; amber = 'Yellow'; mint = 'Green' }
+            @{ text = 'White'; mute = 'Gray'; steel = 'Cyan'; ember = 'DarkYellow'; amber = 'Yellow'; mint = 'Green'; fault = 'Red' }
         }
-        Write-Host $Text -ForegroundColor $console[$Ink] -NoNewline:$NoNewline
+        Write-Host $Text -ForegroundColor $colors[$Ink] -NoNewline:$NoNewline
     }
+}
+
+function Get-DisplayWidth {
+    if ([Console]::IsOutputRedirected) { return 100 }
+    try {
+        $columns = $Host.UI.RawUI.WindowSize.Width
+        if ($columns -gt 1) { return [Math]::Min(160, ($columns - 1)) }
+    } catch { Write-Verbose 'Using the default line width.' }
+    return 80
+}
+
+function Write-Notice ([string] $Message) {
+    if ($fileRun) { [Console]::Error.WriteLine("[!] $Message") }
+    else { Write-Warning "[!] $Message" }
+}
+
+function Write-UsageError ([string] $Message) {
+    if ($fileRun) {
+        [Console]::Error.WriteLine("[x] $Message")
+        exit 2
+    }
+    throw "[x] $Message"
 }
 
 function Invoke-Gh {
@@ -131,10 +175,10 @@ function Invoke-Gh {
 function Assert-Gh {
     # Stops with a plain message when gh is missing or logged out.
     if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
-        throw 'gh not found. Install it from https://cli.github.com, then run: gh auth login'
+        throw 'GitHub CLI is missing. Install it from https://cli.github.com and run gh auth login.'
     }
     if ((Invoke-Gh @('auth', 'status')).ExitCode -ne 0) {
-        throw 'gh is not logged in. Run: gh auth login'
+        throw 'GitHub CLI has no active session. Run gh auth login and try again.'
     }
 }
 function Get-ProjectsDir {
@@ -165,15 +209,40 @@ function ConvertFrom-GhJson ([string] $Json) {
     $parsed = ConvertFrom-Json -InputObject $Json
     foreach ($item in $parsed) { $item }
 }
+
+# With -File, return a plain error and process status. When invoked in another
+# script, preserve PowerShell's normal exceptions and warning stream.
+$fileRun = @(Get-PSCallStack).Count -eq 1 -and -not $MyInvocation.Line
+trap {
+    if ($fileRun) {
+        $message = $_.Exception.Message -replace '[\x00-\x1f\x7f-\x9f]+', ' '
+        [Console]::Error.WriteLine("[x] $message")
+        exit 1
+    }
+    throw $_
+}
+if ($Version) { "$([IO.Path]::GetFileNameWithoutExtension($PSCommandPath)) v1.2.0"; return }
+if ($Help) {
+    $helpText = Get-Help -Name $PSCommandPath -Full | Out-String -Width ([Math]::Max(40, (Get-DisplayWidth)))
+    $helpText -replace '\x1b\[[0-9;]*m', ''
+    return
+}
+if ($Owner -and $Owner -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_-]*$') {
+    Write-UsageError 'Use a GitHub user or organization name for -Owner. Leave out the URL and repository name.'
+}
 #endregion rfs-common
 
 $roots = @($LocalRoot)
 if ($Local) { $roots = @(Get-ProjectsDir) + $roots }
 if (-not $GitHub -and $roots.Count -eq 0) {
-    Write-Warning 'Nothing to do. Pass -GitHub, -Local, or -LocalRoot <path>.'
+    if ($fileRun) { Write-UsageError 'Choose -Local, -LocalRoot <path> or -GitHub. Use -Help for examples.' }
+    Write-Notice 'Nothing to do. Pass -GitHub, -Local, or -LocalRoot <path>.'
     return
 }
 if ($GitHub) { Assert-Gh }
+$reportType = if ($SummaryOnly) { 'Summary' } else { 'Full report' }
+Write-Ink "[i] Repository digest  /  $reportType" steel
+if (-not $SummaryOnly) { Write-Ink '[!] Check README text and project details before sharing the report.' amber }
 
 $sb = [System.Text.StringBuilder]::new()
 # LF on every OS. AppendLine would use CRLF on Windows and leave README text (LF) mixed in.
@@ -193,6 +262,8 @@ function Get-Fence ([string] $Text) {
 }
 
 function Hide-UrlCredential ([string] $Url) {
+    # A signed remote may also carry private parameters outside the authority.
+    $Url = $Url -replace '[?#].*$', ''
     # Drops the user:password@ (or token@) part of a URL, so a credential saved in a git
     # remote never reaches the digest. Handles git's <transport>::<url> form too.
     # An ssh user with no password (ssh://git@host/path) is the login name, not a secret,
@@ -236,25 +307,30 @@ function Add-Readme ([string] $Text, [int] $Max) {
 
 Add-Line '# Repo digest'
 Add-Line
-Add-Line "Generated: $(Get-Date -Format 'yyyy-MM-dd HH:mm') on $([Environment]::MachineName)"
+Add-Line "$reportType generated at $([datetime]::UtcNow.ToString('yyyy-MM-dd HH:mm')) UTC"
+if ($SummaryOnly) {
+    Add-Line
+    Add-Line '_Summary only. No README content, local paths or Git history included._'
+}
 Add-Line
 
 # --- GitHub ------------------------------------------------------------------
 
 if ($GitHub) {
-    Write-Ink 'Listing GitHub repos' mute
+    Write-Ink '[i] Listing GitHub repositories' steel
     $fields = 'name,nameWithOwner,description,isPrivate,isFork,isArchived,primaryLanguage,pushedAt,url,repositoryTopics,stargazerCount'
     $ghArgs = @('repo', 'list')
     if ($Owner) { $ghArgs += $Owner }
     $ghArgs += @('--limit', '1000', '--json', $fields)
     $list = Invoke-Gh $ghArgs
-    if ($list.ExitCode -ne 0) { throw "gh repo list failed:`n$($list.Err)" }
+    if ($list.ExitCode -ne 0) { throw "Could not list repositories. Check the owner and your access. $($list.Err)" }
 
     $repos = @(@(ConvertFrom-GhJson $list.Out) | Where-Object {
             ($IncludeArchived -or -not $_.isArchived) -and ($IncludeForks -or -not $_.isFork)
         } | Sort-Object pushedAt -Descending)
-    if ($repos.Count -eq 0) { Write-Warning 'No GitHub repos matched.' }
+    if ($repos.Count -eq 0) { Write-Notice 'No GitHub repos matched.' }
 
+    Write-Ink "[i] GitHub matches  $($repos.Count)" steel
     Add-Line "## GitHub repos ($($repos.Count))"
     Add-Line
     Add-Line '| Repo | Lang | Private | Last push | Description |'
@@ -269,8 +345,9 @@ if ($GitHub) {
     $i = 0
     $failed = 0
     foreach ($r in $repos) {
+        if ($SummaryOnly) { break }
         $i++
-        Write-Ink "  [$i/$($repos.Count)] $($r.nameWithOwner)" mute
+        Write-Ink "    $i/$($repos.Count)  $($r.nameWithOwner)" mute
         Add-Line "### $($r.nameWithOwner)"
         Add-Line
         Add-Line "- URL: $($r.url)"
@@ -293,7 +370,7 @@ if ($GitHub) {
         } elseif (-not (Test-GhNotFound $tree)) {
             $why = Get-GhError $tree
             $failed++
-            Write-Warning "$($r.nameWithOwner): couldn't list its files: $why"
+            Write-Notice "$($r.nameWithOwner): couldn't list its files: $why"
             Add-Line "- Top level: (couldn't fetch: $why)"
         }
 
@@ -305,40 +382,66 @@ if ($GitHub) {
         } else {
             $why = Get-GhError $readme
             $failed++
-            Write-Warning "$($r.nameWithOwner): couldn't fetch its README: $why"
+            Write-Notice "$($r.nameWithOwner): couldn't fetch its README: $why"
             Add-Line
             Add-Line "_README not fetched: $($why)_"
             Add-Line
         }
     }
-    if ($failed) { Write-Warning "$failed GitHub call(s) failed. The digest marks what couldn't be fetched." }
+    if ($failed) { Write-Notice "$failed GitHub call(s) failed. The digest marks what couldn't be fetched." }
 }
 
 # --- Local -------------------------------------------------------------------
 
 if ($roots.Count -gt 0) {
-    Write-Ink 'Scanning local folders' mute
+    Write-Ink '[i] Listing local projects' steel
+    $readableRoots = 0
     $projects = foreach ($root in $roots) {
-        if (-not (Test-Path -LiteralPath $root -PathType Container)) { Write-Warning "Not found: $root"; continue }
+        if (-not (Test-Path -LiteralPath $root -PathType Container)) { Write-Notice "Not found: $root"; continue }
+        $readableRoots++
         # Every top-level folder is a project, so unzipped repos without .git count too.
-        Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+        Get-ChildItem -LiteralPath $root -Directory -ErrorAction Stop |
+            Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
+            ForEach-Object { $_.FullName }
+    }
+    if (-not $readableRoots -and -not $GitHub) {
+        throw 'No local project folder found. Check -LocalRoot or RFS_PROJECTS. The previous report was left in place.'
     }
     $projects = @($projects | Sort-Object -Unique)
-    $hasGit = [bool](Get-Command git -ErrorAction SilentlyContinue)
-    $skip = '[\\/](\.git|node_modules|\.venv|venv|dist|build|bin|obj|target)([\\/]|$)'
+    $hasGit = -not $SummaryOnly -and [bool](Get-Command git -ErrorAction SilentlyContinue)
+    function Get-ProjectFile ([string] $Root) {
+        # Skip build trees and directory links before descending into them.
+        $skip = '.git', 'node_modules', '.venv', 'venv', 'dist', 'build', 'bin', 'obj', 'target'
+        $folders = [Collections.Generic.Stack[string]]::new()
+        $folders.Push($Root)
+        while ($folders.Count) {
+            $folder = $folders.Pop()
+            foreach ($child in Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue) {
+                if ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                if (-not $child.PSIsContainer) { $child }
+                elseif ($child.Name -notin $skip) { $folders.Push($child.FullName) }
+            }
+        }
+    }
 
+    Write-Ink "[i] Local projects  $($projects.Count)" steel
     Add-Line "## Local repos ($($projects.Count))"
     Add-Line
     $i = 0
     foreach ($repoPath in $projects) {
         $i++
-        Write-Ink "  [$i/$($projects.Count)] $repoPath" mute
+        $project = Split-Path $repoPath -Leaf
+        if ($SummaryOnly) {
+            $fence = Get-Fence $project
+            Add-Line "- Project $fence $project $fence"
+            continue
+        }
+        Write-Ink "    $i/$($projects.Count)  $project" mute
         Add-Line "### $(Split-Path $repoPath -Leaf)"
         Add-Line
         Add-Line "- Path: $repoPath"
 
-        $files = @(Get-ChildItem -LiteralPath $repoPath -File -Recurse -Force -ErrorAction SilentlyContinue |
-                Where-Object { $_.FullName.Substring($repoPath.Length) -notmatch $skip })
+        $files = @(Get-ProjectFile $repoPath)
 
         if ($hasGit -and (Test-Path -LiteralPath (Join-Path $repoPath '.git'))) {
             # 'Continue' so git's stderr (no remote, no commits yet) is dropped, not thrown, on 5.1.
@@ -360,7 +463,7 @@ if ($roots.Count -gt 0) {
             if ($newest) { Add-Line "- Newest file: $($newest.LastWriteTime.ToString('yyyy-MM-dd')) ($($newest.Name))" }
         }
 
-        $top = @(Get-ChildItem -LiteralPath $repoPath -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne '.git' })
+        $top = @(Get-ChildItem -LiteralPath $repoPath -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne '.git' -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })
         $names = $top | ForEach-Object { if ($_.PSIsContainer) { "$($_.Name)/" } else { $_.Name } }
         Add-Line "- Top level: $($names -join ', ')"
         $manifests = $top | Where-Object { $_.Name -match '^(package\.json|pyproject\.toml|requirements\.txt|Cargo\.toml|go\.mod|.*\.csproj|.*\.sln|pom\.xml|build\.gradle|Gemfile|composer\.json|Dockerfile|docker-compose\.ya?ml|Makefile|.*\.psd1)$' } |
@@ -380,4 +483,5 @@ $outPath = Resolve-OutputPath $OutFile
 [System.IO.File]::WriteAllText($outPath, $sb.ToString(), [System.Text.UTF8Encoding]::new($false))
 $size = [Math]::Max(1, [Math]::Round((Get-Item -LiteralPath $outPath).Length / 1KB))
 Write-Ink ''
-Write-Ink "Wrote $outPath ($size KB)" mint
+Write-Ink "[ok] Saved $reportType ($size KB)" mint
+Write-Ink "     $outPath" text

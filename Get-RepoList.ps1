@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Lists every GitHub repo for an owner with its description and status flags.
+List GitHub repositories with visibility, language and last push.
 
 .DESCRIPTION
 Pulls the repo list through the gh CLI, so private repos are included when your
@@ -11,11 +11,20 @@ objects on the pipeline, CSV, JSON, or a Markdown table.
 Needs gh (https://cli.github.com), logged in with `gh auth login`. For an org's
 private repos the token also needs the read:org scope.
 
+.PARAMETER Help
+Show the full command reference without using GitHub. Also accepts --help.
+
+.PARAMETER Version
+Show the version and exit. Also accepts --version.
+
 .PARAMETER Owner
 GitHub user or org. Defaults to the account gh is logged in as.
 
 .PARAMETER Format
-Table (default), Object, Csv, Json or Markdown.
+Table (default), Object, Csv, Json or Markdown. Use Object in a PowerShell pipeline.
+
+.PARAMETER Json
+Shortcut for -Format Json. Also accepts --json.
 
 .PARAMETER OutFile
 Write the output to a file instead of the console. A relative path goes in your
@@ -56,41 +65,69 @@ param(
     [ValidateRange(1, 10000)]
     [int] $Limit = 1000,
 
-    [switch] $ExcludeForks
+    [switch] $ExcludeForks,
+    [Alias('-Json')] [switch] $Json,
+    [Alias('-Help')] [switch] $Help,
+    [Alias('-Version')] [switch] $Version
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 #region rfs-common -- identical in every script; tests/Common.Tests.ps1 fails if they drift
+# Each script is a complete download. Keep status messages off the object pipeline.
 function Write-Ink {
-    # One line of console output in the RFS palette. Nightshift unless RFS_THEME=dayshift.
-    # 24-bit color when the host understands VT sequences, the nearest ConsoleColor
-    # otherwise, plain text when NO_COLOR is set.
     [CmdletBinding()]
     param(
         [Parameter(Position = 0)] [AllowEmptyString()] [string] $Text = '',
-        [Parameter(Position = 1)] [ValidateSet('text', 'mute', 'ember', 'amber', 'mint')] [string] $Ink = 'text',
+        [Parameter(Position = 1)] [ValidateSet('text', 'mute', 'steel', 'ember', 'amber', 'mint', 'fault')] [string] $Ink = 'text',
         [switch] $NoNewline
     )
-    $dayshift = "$env:RFS_THEME" -ieq 'dayshift' -or "$env:RFS_THEME" -ieq 'light'
-    if ($env:NO_COLOR) { Write-Host $Text -NoNewline:$NoNewline; return }
+    # Display descriptions on one line. A repository's text is never a terminal command.
+    $Text = $Text -replace '[\x00-\x1f\x7f-\x9f]', ' '
+    if ($env:NO_COLOR -or $env:TERM -eq 'dumb' -or [Console]::IsOutputRedirected) {
+        Write-Host $Text -NoNewline:$NoNewline
+        return
+    }
+    $light = $env:RFS_THEME -in 'dayshift', 'light'
     if ($Host.UI.SupportsVirtualTerminal) {
-        $rgb = if ($dayshift) {
-            @{ text = '13;16;22'; mute = '82;91;105'; ember = '173;61;10'; amber = '136;88;0'; mint = '18;114;71' }
+        $rgb = if ($light) {
+            @{ text = '13;16;22'; mute = '82;91;105'; steel = '22;70;105'; ember = '173;61;10'; amber = '136;88;0'; mint = '18;114;71'; fault = '185;28;46' }
         } else {
-            @{ text = '244;245;248'; mute = '179;181;192'; ember = '255;146;84'; amber = '255;194;71'; mint = '61;220;151' }
+            @{ text = '244;245;248'; mute = '179;181;192'; steel = '116;184;232'; ember = '255;146;84'; amber = '255;194;71'; mint = '61;220;151'; fault = '255;92;108' }
         }
         $esc = [char]27
         Write-Host "$esc[38;2;$($rgb[$Ink])m$Text$esc[0m" -NoNewline:$NoNewline
     } else {
-        $console = if ($dayshift) {
-            @{ text = 'Black'; mute = 'DarkGray'; ember = 'DarkRed'; amber = 'DarkYellow'; mint = 'DarkGreen' }
+        $colors = if ($light) {
+            @{ text = 'Black'; mute = 'DarkGray'; steel = 'DarkBlue'; ember = 'DarkRed'; amber = 'DarkYellow'; mint = 'DarkGreen'; fault = 'DarkRed' }
         } else {
-            @{ text = 'Gray'; mute = 'DarkGray'; ember = 'DarkYellow'; amber = 'Yellow'; mint = 'Green' }
+            @{ text = 'White'; mute = 'Gray'; steel = 'Cyan'; ember = 'DarkYellow'; amber = 'Yellow'; mint = 'Green'; fault = 'Red' }
         }
-        Write-Host $Text -ForegroundColor $console[$Ink] -NoNewline:$NoNewline
+        Write-Host $Text -ForegroundColor $colors[$Ink] -NoNewline:$NoNewline
     }
+}
+
+function Get-DisplayWidth {
+    if ([Console]::IsOutputRedirected) { return 100 }
+    try {
+        $columns = $Host.UI.RawUI.WindowSize.Width
+        if ($columns -gt 1) { return [Math]::Min(160, ($columns - 1)) }
+    } catch { Write-Verbose 'Using the default line width.' }
+    return 80
+}
+
+function Write-Notice ([string] $Message) {
+    if ($fileRun) { [Console]::Error.WriteLine("[!] $Message") }
+    else { Write-Warning "[!] $Message" }
+}
+
+function Write-UsageError ([string] $Message) {
+    if ($fileRun) {
+        [Console]::Error.WriteLine("[x] $Message")
+        exit 2
+    }
+    throw "[x] $Message"
 }
 
 function Invoke-Gh {
@@ -126,10 +163,10 @@ function Invoke-Gh {
 function Assert-Gh {
     # Stops with a plain message when gh is missing or logged out.
     if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
-        throw 'gh not found. Install it from https://cli.github.com, then run: gh auth login'
+        throw 'GitHub CLI is missing. Install it from https://cli.github.com and run gh auth login.'
     }
     if ((Invoke-Gh @('auth', 'status')).ExitCode -ne 0) {
-        throw 'gh is not logged in. Run: gh auth login'
+        throw 'GitHub CLI has no active session. Run gh auth login and try again.'
     }
 }
 function Get-ProjectsDir {
@@ -160,8 +197,35 @@ function ConvertFrom-GhJson ([string] $Json) {
     $parsed = ConvertFrom-Json -InputObject $Json
     foreach ($item in $parsed) { $item }
 }
+
+# With -File, return a plain error and process status. When invoked in another
+# script, preserve PowerShell's normal exceptions and warning stream.
+$fileRun = @(Get-PSCallStack).Count -eq 1 -and -not $MyInvocation.Line
+trap {
+    if ($fileRun) {
+        $message = $_.Exception.Message -replace '[\x00-\x1f\x7f-\x9f]+', ' '
+        [Console]::Error.WriteLine("[x] $message")
+        exit 1
+    }
+    throw $_
+}
+if ($Version) { "$([IO.Path]::GetFileNameWithoutExtension($PSCommandPath)) v1.2.0"; return }
+if ($Help) {
+    $helpText = Get-Help -Name $PSCommandPath -Full | Out-String -Width ([Math]::Max(40, (Get-DisplayWidth)))
+    $helpText -replace '\x1b\[[0-9;]*m', ''
+    return
+}
+if ($Owner -and $Owner -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_-]*$') {
+    Write-UsageError 'Use a GitHub user or organization name for -Owner. Leave out the URL and repository name.'
+}
 #endregion rfs-common
 
+if ($Json) {
+    if ($PSBoundParameters.ContainsKey('Format') -and $Format -ne 'Json') {
+        Write-UsageError 'Choose either -Json or -Format.'
+    }
+    $Format = 'Json'
+}
 Assert-Gh
 
 # --- fetch -------------------------------------------------------------------
@@ -179,13 +243,13 @@ if ($ExcludeForks) { $ghArgs += '--source' }
 
 $result = Invoke-Gh $ghArgs
 if ($result.ExitCode -ne 0) {
-    throw "gh repo list failed:`n$($result.Err)"
+    throw "Could not list repositories. Check the owner and your access. $($result.Err)"
 }
 
 $ownerLabel = if ($Owner) { $Owner } else { 'current user' }
 $repos = @(ConvertFrom-GhJson $result.Out)
-if ($repos.Count -eq 0) {
-    Write-Warning "No repos returned for '$ownerLabel'."
+if (-not $repos.Count -and $Format -eq 'Table' -and -not $OutFile) {
+    Write-Ink "[i] No repositories matched for $ownerLabel. Check the owner and filters." steel
     return
 }
 
@@ -201,12 +265,12 @@ $rows = foreach ($r in $repos) {
         Template    = [bool]$r.isTemplate
         Empty       = [bool]$r.isEmpty
         Language    = if ($r.primaryLanguage) { $r.primaryLanguage.name } else { '' }
-        Pushed      = if ($r.pushedAt) { ([datetime]$r.pushedAt).ToString('yyyy-MM-dd') } else { '' }
+        Pushed      = if ($r.pushedAt) { ([datetime]$r.pushedAt).ToUniversalTime().ToString('yyyy-MM-dd') } else { '' }
         Stars       = [int]$r.stargazerCount
         Url         = $r.url
     }
 }
-$rows = @($rows | Sort-Object Name)
+$rows = @($rows | Where-Object { $_ } | Sort-Object Name)
 
 # Compact flag string for the table and Markdown views.
 function Get-Status ([pscustomobject] $Row) {
@@ -225,9 +289,17 @@ function Get-Status ([pscustomobject] $Row) {
 if ($Format -eq 'Object') {
     if ($OutFile) {
         $path = Resolve-OutputPath $OutFile
-        $rows | Export-Clixml -LiteralPath $path
-        Write-Ink "Wrote $($rows.Count) repos to $path" mint
+        if ($rows.Count) { $rows | Export-Clixml -LiteralPath $path }
+        else { Export-Clixml -LiteralPath $path -InputObject @() }
+        Write-Ink "[ok] Saved $Format to $path" mint
+        Write-Ink "[i] Repositories included  $($rows.Count)" steel
     } else {
+        # PowerShell's final formatter can add color after this script returns.
+        # Only change its setting in a dedicated -File process, never in the caller's shell.
+        if ($fileRun -and ($env:NO_COLOR -or $env:TERM -eq 'dumb' -or [Console]::IsOutputRedirected) -and
+            (Get-Variable -Name PSStyle -ErrorAction SilentlyContinue)) {
+            $PSStyle.OutputRendering = 'PlainText'
+        }
         $rows
     }
     return
@@ -235,10 +307,16 @@ if ($Format -eq 'Object') {
 
 $text = switch ($Format) {
     'Csv' {
-        ($rows | ConvertTo-Csv -NoTypeInformation) -join [Environment]::NewLine
+        if ($rows.Count) {
+            # Only Windows PowerShell needs this flag. Newer versions warn on stdout.
+            $options = @{}
+            if ($PSVersionTable.PSVersion.Major -lt 6) { $options.NoTypeInformation = $true }
+            ($rows | ConvertTo-Csv @options) -join [Environment]::NewLine
+        } else { '"Name","Description","Visibility","Archived","Fork","Template","Empty","Language","Pushed","Stars","Url"' }
     }
     'Json' {
-        ConvertTo-Json -InputObject $rows -Depth 3
+        if ($rows.Count) { ConvertTo-Json -InputObject $rows -Depth 3 }
+        else { '[]' }
     }
     'Markdown' {
         $lines = @(
@@ -254,19 +332,40 @@ $text = switch ($Format) {
         $lines -join "`n"
     }
     'Table' {
-        $rows |
-            Select-Object Name,
-                @{ n = 'Status'; e = { Get-Status $_ } },
-                Language, Pushed, Description |
-            Format-Table -AutoSize -Wrap |
-            Out-String -Width 4096
+        $width = if ($OutFile) { 120 } else { Get-DisplayWidth }
+        if (-not $rows.Count) {
+            "[i] No repositories matched for $ownerLabel."
+        } else {
+            # Keep both status and name intact in a narrow pane. Do not split a
+            # long owner or description across horizontal pages in a terminal.
+            $wide = $width -ge 96
+            $view = foreach ($row in $rows) {
+                $detail = "$($row.Description)" -replace '[\x00-\x1f\x7f-\x9f]', ' '
+                $language = if ($row.Language) { $row.Language } else { '-' }
+                $pushed = if ($row.Pushed) { $row.Pushed } else { 'never' }
+                if ($wide) {
+                    [pscustomobject]@{ Name = $row.Name; Status = Get-Status $row; Language = $language; Pushed = $pushed; Description = $detail }
+                } else {
+                    [pscustomobject]@{ Name = $row.Name; Status = Get-Status $row; Details = "$language  $pushed  $detail".TrimEnd() }
+                }
+            }
+            $out = if ($wide) {
+                $view | Format-Table @{e = 'Name'; width = 21 }, @{e = 'Status'; width = 19 }, @{e = 'Language'; width = 12 }, @{e = 'Pushed'; width = 10 }, Description -Wrap
+            } elseif ($width -ge 60) {
+                $view | Format-Table @{e = 'Name'; width = 18 }, @{e = 'Status'; width = 17 }, Details -Wrap
+            } else {
+                $view | Format-List Name, Status, Details
+            }
+            ($out | Out-String -Width ([Math]::Max(24, $width))) -replace '\x1b\[[0-9;]*m', ''
+        }
     }
 }
 
 if ($OutFile) {
     $path = Resolve-OutputPath $OutFile
     [System.IO.File]::WriteAllText($path, $text, [System.Text.UTF8Encoding]::new($false))
-    Write-Ink "Wrote $($rows.Count) repos to $path" mint
+    Write-Ink "[ok] Saved $Format to $path" mint
+    Write-Ink "[i] Repositories included  $($rows.Count)" steel
 } else {
     $text
 }

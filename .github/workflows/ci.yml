@@ -1,7 +1,6 @@
 name: ci
 
-# Branch pushes and pull requests. A version tag runs it through release.yml instead, which calls it
-# before publishing.
+# Test branches, pull requests and the exact release candidate.
 on:
   push:
     branches: ['**']
@@ -26,7 +25,7 @@ jobs:
       run:
         shell: ${{ matrix.shell }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Versions
         run: $PSVersionTable | Format-Table -AutoSize | Out-String -Width 200
@@ -48,7 +47,7 @@ jobs:
                   Register-PSRepository -Default -ErrorAction Stop
                 }
                 Set-PSRepository -Name PSGallery -InstallationPolicy Trusted -ErrorAction Stop
-                Install-Module $m.Name -RequiredVersion $m.Version -Repository PSGallery -Scope CurrentUser -Force -SkipPublisherCheck -ErrorAction Stop
+                Install-Module $m.Name -RequiredVersion $m.Version -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop
                 Write-Host "Installed $($m.Name) $($m.Version) (try $try)"
                 break
               } catch {
@@ -61,6 +60,8 @@ jobs:
 
       - name: Lint
         run: |
+          $analyzer = (Import-PowerShellDataFile ./tools/versions.psd1).Modules | Where-Object Name -eq PSScriptAnalyzer
+          Import-Module PSScriptAnalyzer -RequiredVersion $analyzer.Version
           $found = Invoke-ScriptAnalyzer -Path . -Settings ./PSScriptAnalyzerSettings.psd1
           $found | Format-Table -AutoSize | Out-String -Width 200
           if ($found) { exit 1 }
@@ -76,21 +77,17 @@ jobs:
           Invoke-Pester -Configuration $c
 
   art:
-    # The README index (docs/assets/index-*.svg), the page's runs.js and the transcripts spliced into
-    # docs/index.html and README.md are generated from docs/art/runs and the scripts' own help.
-    # Fail if what's committed no longer matches docs/art/make-art.py.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Python version
         id: versions
         shell: pwsh
         run: '"python=$((Import-PowerShellDataFile tools/versions.psd1).Python)" >> $env:GITHUB_OUTPUT'
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ steps.versions.outputs.python }}
-      - name: Regenerate
+      - name: Check covers, icon frames and fonts
         run: |
-          python -m pip install --quiet -r docs/art/requirements.txt
-          python docs/art/make-art.py
-          git diff --exit-code -- docs/assets/index-dark.svg docs/assets/index-light.svg docs/runs.js docs/index.html README.md docs/USAGE.md
+          python -m pip install --quiet -r tools/requirements.txt
+          python tools/check-art.py

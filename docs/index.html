@@ -1,446 +1,307 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-theme="dark">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>powershell-toolbox — PowerShell scripts that list, review and prune GitHub repos</title>
-<meta name="description" content="PowerShell scripts that list, review and prune GitHub repos, through the GitHub CLI on Windows PowerShell 5.1 and PowerShell 7. Dry-run with -WhatIf.">
-<link rel="canonical" href="https://real-fruit-snacks.github.io/powershell-toolbox/">
-<meta property="og:title" content="powershell-toolbox — PowerShell scripts that list, review and prune GitHub repos">
-<meta property="og:description" content="PowerShell scripts that list, review and prune GitHub repos">
-<meta property="og:type" content="website">
-<meta property="og:url" content="https://real-fruit-snacks.github.io/powershell-toolbox/">
-<meta property="og:image" content="https://real-fruit-snacks.github.io/powershell-toolbox/assets/social-dark.png">
-<meta property="og:image:width" content="1280">
-<meta property="og:image:height" content="640">
-<meta property="og:image:alt" content="powershell-toolbox: Get-RepoList, Get-RepoDigest and Invoke-RepoReview, each standalone PowerShell script">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="favicon.ico" sizes="32x32">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="manifest" href="manifest.webmanifest">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#050507">
-<script>
-  (function () {
-    document.documentElement.className = 'js';
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#050507">
+  <title>powershell-toolbox — List GitHub repos, build a digest and review each project</title>
+  <meta name="description" content="List GitHub repositories, save a Markdown digest and preview decisions with -WhatIf. Try all three PowerShell scripts on sample data or download the ZIP.">
+  <link rel="canonical" href="https://real-fruit-snacks.github.io/powershell-toolbox/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="PowerShell Toolbox — List GitHub repos, build a digest and review each project">
+  <meta property="og:description" content="List GitHub repositories, save a Markdown digest and preview decisions with -WhatIf. Try all three PowerShell scripts on sample data or download the ZIP.">
+  <meta property="og:url" content="https://real-fruit-snacks.github.io/powershell-toolbox/">
+  <meta property="og:image" content="https://real-fruit-snacks.github.io/powershell-toolbox/assets/social-dark.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="PowerShell Toolbox. A steel toolbox with an orange prompt above an alpine lake at sunset.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://real-fruit-snacks.github.io/powershell-toolbox/assets/social-dark.png">
+  <meta name="twitter:image:alt" content="PowerShell Toolbox. A steel toolbox with an orange prompt above an alpine lake at sunset.">
+  <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+  <link rel="icon" type="image/png" sizes="48x48" href="favicon-48.png">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <script>
     try {
-      var t = localStorage.getItem('rfs-theme') || localStorage.getItem('color-scheme');
-      if (t === 'light' || t === 'dayshift') {
+      if ((localStorage.getItem('rfs-theme') || localStorage.getItem('color-scheme')) === 'light') {
         document.documentElement.dataset.theme = 'light';
-        var cs = document.querySelector('meta[name="color-scheme"]');
-        if (cs) cs.content = 'light';
-        var tc = document.querySelector('meta[name="theme-color"]');
-        if (tc) tc.content = '#F5F7F9';
+        document.querySelector('[name=color-scheme]').content = 'light';
+        document.querySelector('[name=theme-color]').content = '#F5F7F9';
       }
-    } catch (e) {}
-  })();
-</script>
-<link rel="preload" href="fonts/big-shoulders-stencil-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/albert-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/azeret-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="rfs.css">
-<link rel="stylesheet" href="rfs-components.css">
-<link rel="stylesheet" href="styles.css">
-<!-- rfs:jsonld -->
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  "name": "powershell-toolbox",
-  "description": "PowerShell scripts that list, review and prune GitHub repos",
-  "url": "https://real-fruit-snacks.github.io/powershell-toolbox/",
-  "sameAs": "https://github.com/Real-Fruit-Snacks/powershell-toolbox",
-  "applicationCategory": "DeveloperApplication",
-  "operatingSystem": "Windows",
-  "license": "https://opensource.org/licenses/MIT",
-  "isAccessibleForFree": true,
-  "offers": {
-    "@type": "Offer",
-    "price": "0",
-    "priceCurrency": "USD"
-  },
-  "author": {
-    "@type": "Person",
-    "name": "Real-Fruit-Snacks",
-    "url": "https://github.com/Real-Fruit-Snacks"
-  }
-}
-</script>
-<!-- /rfs:jsonld -->
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="rfs-fonts.css">
+  <link rel="stylesheet" href="rfs.css?v=3.1.2">
+  <link rel="stylesheet" href="rfs-components.css?v=3.1.2">
+  <link rel="stylesheet" href="styles.css?v=1.2.0">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "PowerShell Toolbox",
+      "description": "List GitHub repos, build a digest and review each project",
+      "url": "https://real-fruit-snacks.github.io/powershell-toolbox/",
+      "image": "https://real-fruit-snacks.github.io/powershell-toolbox/assets/social-dark.png",
+      "license": "https://github.com/Real-Fruit-Snacks/powershell-toolbox/blob/main/LICENSE",
+      "author": {
+        "@type": "Organization",
+        "name": "Real-Fruit-Snacks",
+        "url": "https://github.com/Real-Fruit-Snacks"
+      },
+      "operatingSystem": "Windows, Linux",
+      "applicationCategory": "DeveloperApplication",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "softwareVersion": "1.2.0"
+    }
+  </script>
+  <script defer src="rfs-motion.js?v=3.1.2"></script>
+  <script defer src="script.js?v=1.2.0"></script>
 </head>
 <body class="rfs-shell">
-<a class="rfs-skip" href="#install">Skip to install lines</a>
-
-<header class="rfs-shell-header top">
-  <div class="wrap top-inner">
-    <a class="brand" href="./" aria-label="powershell-toolbox, top of the page">
-      <img class="brand-tile" src="icon.svg" alt="" width="28" height="28">
-      <span class="brand-text">POWERSHELL<span class="hy">-</span>TOOLBOX</span>
-    </a>
-    <nav class="top-nav" aria-label="Page">
-      <a class="keep" href="#scripts">Scripts</a>
-      <a href="#install">Get them</a>
-      <a href="#safety">Safety</a>
-      <a href="#config">Settings</a>
-      <a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox">GitHub</a>
-    </nav>
-    <button class="theme-btn" type="button" id="theme" aria-label="Switch to Alabaster Day light mode">
-      <span class="theme-dot" aria-hidden="true"></span>
-      <span class="t-dark">LX 263 DARK</span>
-      <span class="t-light">LX 512 LIGHT</span>
-    </button>
-  </div>
-</header>
-
-<div class="rfs-scroll-region page-scroll" id="page-scroll">
-<main>
-<section class="hero" aria-labelledby="title">
-  <div class="wrap hero-grid">
-    <div class="intro">
-      <span class="rfs-badge b-steel"><span class="k">[ps1]</span> PowerShell 5.1 &amp; 7 · standalone</span>
-      <h1 id="title">A GRAB-BAG OF POWERSHELL SCRIPTS, EACH ONE STANDALONE</h1>
-      <div class="horizon-rule" aria-hidden="true"></div>
-      <p class="sub">Copy one out and it still runs. The three in it now tidy up a GitHub account through the <code>gh</code> CLI: list every repo, put them all in one file for an LLM, then go through them one at a time.</p>
+  <a href="#top" class="skip">Skip to content</a>
+  <header class="rfs-shell-header site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top"><img src="icon.svg" alt="" width="38" height="38">PowerShell Toolbox</a>
+      <nav aria-label="Main">
+        <a href="#scripts" class="medium">Examples</a>
+        <a href="#reference" class="wide">Reference</a>
+        <a href="#install" class="download-link" aria-label="Downloads"><svg class="rfs-icon" aria-hidden="true" width="22" height="22"><use href="rfs-icons.svg#rfs-i-download"></use></svg><span>Downloads</span></a>
+        <a href="#safety" class="wide">Review tips</a>
+        <a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox" class="wide">GitHub <svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-arrow-up-right"></use></svg></a>
+      </nav>
+      <button id="theme" class="icon-button js" type="button" aria-label="Use light theme" title="Use light theme"><svg class="rfs-icon only-dark" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-sun"></use></svg><svg class="rfs-icon only-light" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-moon"></use></svg></button>
     </div>
-
-    <div class="index" role="tablist" aria-label="The scripts" aria-orientation="vertical">
-      <button class="row" type="button" role="tab" id="tab-list" aria-controls="run-list" aria-selected="false" data-run="list" style="--i:0">
-        <span class="nm"><span class="verb">Get</span><span class="hy" aria-hidden="true"></span><span class="noun"><span class="rfs-sr-only">-</span>RepoList<span class="ext">.ps1</span></span></span>
-        <span class="syn"><!-- run:syn-Get-RepoList -->Lists every GitHub repo for an owner with its description and status flags.<!-- /run:syn-Get-RepoList --></span>
-      </button>
-      <button class="row" type="button" role="tab" id="tab-digest" aria-controls="run-digest" aria-selected="false" data-run="digest" style="--i:1">
-        <span class="nm"><span class="verb">Get</span><span class="hy" aria-hidden="true"></span><span class="noun"><span class="rfs-sr-only">-</span>RepoDigest<span class="ext">.ps1</span></span></span>
-        <span class="syn"><!-- run:syn-Get-RepoDigest -->Builds one Markdown digest of your repos, GitHub and/or local, READMEs included.<!-- /run:syn-Get-RepoDigest --></span>
-      </button>
-      <button class="row" type="button" role="tab" id="tab-review" aria-controls="run-review" aria-selected="true" data-run="review" style="--i:2">
-        <span class="nm"><span class="verb">Invoke</span><span class="hy" aria-hidden="true"></span><span class="noun"><span class="rfs-sr-only">-</span>RepoReview<span class="ext">.ps1</span></span></span>
-        <span class="syn"><!-- run:syn-Invoke-RepoReview -->Walks through your GitHub repos one at a time: delete, archive or keep each.<!-- /run:syn-Invoke-RepoReview --></span>
-      </button>
-    </div>
-
-    <div class="console" id="console">
-      <div class="panel" role="tabpanel" id="run-list" aria-labelledby="tab-list" data-run="list">
-        <p class="cap"><span class="k">[list]</span> Real output, recorded <!-- run:date -->2026-11-22<!-- /run:date --> against my GitHub account. Private repos are left out.</p>
-        <pre class="screen" tabindex="0"><!-- run:list --><span class="ps">PS&gt;</span> <span class="typed">.\Get-RepoList.ps1</span>
-Name                        Status Language   Pushed     Description
-----                        ------ --------   ------     -----------
-.github                     public            2026-11-14 Defaults for every repo: the Sponsor button
-ad-sweep                    public Rust       2026-11-24 Runs isolated Active Directory enumeration with NetExec
-amazon-order-sync           public Rust       2026-11-13 Syncs your Amazon orders into local Markdown notes
-carify                      public Shell      2026-11-14 Convert video for Uconnect USB playback, via ffmpeg
-certapi                     public C#         2026-11-22 mTLS API client for the Windows certificate store
-cred-spray                  public Python     2026-11-24 Bounded, protocol-aware credential spraying
-hash-bait                   public Rust       2026-11-24 Drop poisoned shortcuts on SMB shares to coerce NTLM hashes
-identity-gen                public HTML       2026-11-14 Offline generator for throwaway signup identities
-open-file                   public TypeScript 2026-11-16 Learn and play chess in your browser, offline
-port-sync                   public Rust       2026-11-13 Keeps qBittorrent's port synced to Proton VPN
-powershell-toolbox          public PowerShell 2026-11-22 A grab-bag of my PowerShell scripts, each one standalone
-pwn-broker                  public Python     2026-11-22 Keeps a box's targets, notes, creds, and tools in order
-pwn-playbooks               public Markdown   2026-11-22 Playbooks for pwn-broker: read into the note, fill in, run
-pwn-report                  public Python     2026-11-24 Private, evidence-linked reports from pwn-broker archives
-pwn-shop                    public Python     2026-11-22 Tool packages for pwn-broker, built from upstream releases
-Real-Fruit-Snacks           public Python     2026-11-22 Profile README: my tools on an animated board
-Real-Fruit-Snacks.github.io public JavaScript 2026-11-22 Every tool I maintain, shown by its job: what goes in, what comes out
-rfs.tools                   public HTML       2026-11-04 The front door at rfs.tools, one page pointing at GitHub
-rfs-brand                   public Python     2026-11-22 RFS brand system, profile art, and repo templates
-rfs-themes                  public CSS        2026-11-24 Cyclorama Dawn themes and ports for everyday apps
-screen-mark                 public Rust       2026-11-14 Screenshot capture and annotation in pure Rust
-shell-tunnel                public Go         2026-11-24 Static SSH server for bind and reverse shells, PTY and SFTP<!-- /run:list --></pre>
-      </div>
-      <div class="panel" role="tabpanel" id="run-digest" aria-labelledby="tab-digest" data-run="digest">
-        <p class="cap"><span class="k">[digest]</span> Real run, recorded <!-- run:date -->2026-11-22<!-- /run:date --> and sped up here.</p>
-        <pre class="screen" tabindex="0"><!-- run:digest --><span class="ps">PS&gt;</span> <span class="typed">.\Get-RepoDigest.ps1 -GitHub</span>
-<span class="i-mute">Listing GitHub repos</span>
-<span class="i-mute">  [1/16] Real-Fruit-Snacks/pwn-shop</span>
-<span class="i-mute">  [2/16] Real-Fruit-Snacks/powershell-toolbox</span>
-<span class="i-mute">  [3/16] Real-Fruit-Snacks/Real-Fruit-Snacks.github.io</span>
-<span class="i-mute">  [4/16] Real-Fruit-Snacks/Real-Fruit-Snacks</span>
-<span class="i-mute">  [5/16] Real-Fruit-Snacks/rfs-brand</span>
-<span class="i-mute">  [6/16] Real-Fruit-Snacks/pwn-playbooks</span>
-<span class="i-mute">  [7/16] Real-Fruit-Snacks/pwn-broker</span>
-<span class="i-mute">  [8/16] Real-Fruit-Snacks/certapi</span>
-<span class="i-mute">  [9/16] Real-Fruit-Snacks/open-file</span>
-<span class="i-mute">  [10/16] Real-Fruit-Snacks/.github</span>
-<span class="i-mute">  [11/16] Real-Fruit-Snacks/screen-mark</span>
-<span class="i-mute">  [12/16] Real-Fruit-Snacks/carify</span>
-<span class="i-mute">  [13/16] Real-Fruit-Snacks/identity-gen</span>
-<span class="i-mute">  [14/16] Real-Fruit-Snacks/port-sync</span>
-<span class="i-mute">  [15/16] Real-Fruit-Snacks/amazon-order-sync</span>
-<span class="i-mute">  [16/16] Real-Fruit-Snacks/rfs.tools</span>
-
-<span class="i-mint">Wrote C:\Users\you\Projects\repos-digest.md (109 KB)</span>
-
-<span class="ps">PS&gt;</span> <span class="typed">Get-Content $HOME\Projects\repos-digest.md | Select-Object -Skip 4 -First 10</span>
-## GitHub repos (16)
-
-| Repo | Lang | Private | Last push | Description |
-|---|---|---|---|---|
-| Real-Fruit-Snacks/pwn-shop | Python | False | 2026-11-23 | Tool packages for pwn-broker, built from upstream releases |
-| Real-Fruit-Snacks/powershell-toolbox | PowerShell | False | 2026-11-23 | A grab-bag of my PowerShell scripts, each one standalone |
-| Real-Fruit-Snacks/Real-Fruit-Snacks.github.io | JavaScript | False | 2026-11-23 | Every tool I maintain, shown by its job: what goes in, what comes out |
-| Real-Fruit-Snacks/Real-Fruit-Snacks | Python | False | 2026-11-23 | Profile README: my tools on an animated board |
-| Real-Fruit-Snacks/rfs-brand | Python | False | 2026-11-23 | RFS brand, profile art and repo templates |
-| Real-Fruit-Snacks/pwn-playbooks | Python | False | 2026-11-23 | Playbooks for pwn-broker: read into the note, fill in, run |<!-- /run:digest --></pre>
-      </div>
-      <div class="panel on" role="tabpanel" id="run-review" aria-labelledby="tab-review" data-run="review">
-        <p class="cap"><span class="k">[review]</span> A real <code>-WhatIf</code> run against my public repos, recorded <!-- run:date -->2026-11-22<!-- /run:date -->. <span class="js-only">The keys replay it; nothing here reaches GitHub.</span></p>
-        <pre class="screen" tabindex="0" role="log" aria-label="Invoke-RepoReview output"><!-- run:review --><span class="ps">PS&gt;</span> <span class="typed">.\Invoke-RepoReview.ps1 -SortBy size -WhatIf</span>
-<span class="i-mute">Fetching repos</span>
-
-Reviewing 16 repos, sorted by size. Dry run: nothing will change.
-<span class="i-mute">Log: C:\Users\you\Projects\repo-review-20261122-214212.log</span>
-
-<span class="i-mute">----------------------------------------------------------------------</span>
-<span class="i-ember">[1/16] </span>Real-Fruit-Snacks/open-file
-<span class="i-mute">   public   28.4 MB   last push 2026-11-16 (6 days ago)</span>
-   Learn and play chess in your browser, offline
-<span class="i-mute">   https://github.com/Real-Fruit-Snacks/open-file</span>
-
-<span class="i-amber">   [D] delete   [A] archive   [K] keep   [O] open in browser   [Q] quit  </span>k
-
-<span class="i-mute">----------------------------------------------------------------------</span>
-<span class="i-ember">[2/16] </span>Real-Fruit-Snacks/certapi
-<span class="i-mute">   public   7.1 MB    last push 2026-11-22 (0 days ago)</span>
-   mTLS API client for the Windows certificate store
-<span class="i-mute">   https://github.com/Real-Fruit-Snacks/certapi</span>
-
-<span class="i-amber">   [D] delete   [A] archive   [K] keep   [O] open in browser   [Q] quit  </span>a
-What if: Performing the operation "Archive repository" on target "Real-Fruit-Snacks/certapi".
-
-<span class="i-mute">----------------------------------------------------------------------</span>
-<span class="i-ember">[3/16] </span>Real-Fruit-Snacks/rfs-brand
-<span class="i-mute">   public   3.6 MB    last push 2026-11-22 (0 days ago)</span>
-   RFS brand, profile art and repo templates
-<span class="i-mute">   https://github.com/Real-Fruit-Snacks/rfs-brand</span>
-
-<span class="i-amber">   [D] delete   [A] archive   [K] keep   [O] open in browser   [Q] quit  </span>q
-
-Stopped. Deleted: 0  Archived: 0  Kept: 1  Failed: 0  Remaining: 14
-<span class="i-mute">Log: C:\Users\you\Projects\repo-review-20261122-214212.log</span><!-- /run:review --></pre>
-        <div class="keys" aria-label="Answer the prompt">
-          <button type="button" data-key="d"><kbd>D</kbd> delete</button>
-          <button type="button" data-key="a"><kbd>A</kbd> archive</button>
-          <button type="button" data-key="k"><kbd>K</kbd> keep</button>
-          <button type="button" data-key="o"><kbd>O</kbd> open</button>
-          <button type="button" data-key="q"><kbd>Q</kbd> quit</button>
+  </header>
+  <div class="rfs-scroll-region" id="page-scroll" tabindex="-1">
+    <main id="top" tabindex="-1">
+      <section class="hero" aria-labelledby="h1">
+        <div class="sky" aria-hidden="true">
+          <img src="assets/afterglow-dark-static.png" class="only-dark" width="1600" height="800" fetchpriority="high" alt="">
+          <img src="assets/afterglow-light-static.png" class="only-light" width="1600" height="800" alt="">
+          <img src="assets/toolbox.svg" class="toolbox" width="976" height="448" alt="">
         </div>
-        <form class="confirm" hidden>
-          <label for="confirm-name">Type the repo name to confirm. Case counts.</label>
-          <span class="confirm-row"><input id="confirm-name" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="rfs-btn rfs-btn-fault" type="submit">Confirm Delete</button></span>
-        </form>
-      </div>
-      <p class="again"><button type="button" id="replay">Run it again</button></p>
-    </div>
-  </div>
-</section>
-
-<section class="sec" id="install" aria-labelledby="install-h">
-  <div class="wrap hang">
-    <h2 id="install-h" class="label">GET THEM</h2>
-    <div class="body">
-      <div class="get">
-        <div class="rfs-code-card">
-          <div class="rfs-code-head">
-            <span class="rfs-badge b-steel"><span class="k">[powershell]</span> All of them</span>
-            <button class="rfs-btn rfs-btn-outline rfs-btn-sm copy" type="button" data-copy="cd $HOME\Projects; git clone https://github.com/Real-Fruit-Snacks/powershell-toolbox; cd powershell-toolbox">Copy</button>
+        <div class="wrap hero-inner">
+          <div class="intro">
+            <p class="eyebrow">Real-Fruit-Snacks</p>
+            <h1 id="h1">PowerShell <br>Toolbox</h1>
+            <p class="lead">List your GitHub repositories, collect project notes in Markdown and decide what to keep. Run each script on its own.</p>
+            <div class="actions">
+              <a class="rfs-btn rfs-btn-beacon" id="primary" href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/releases/download/v1.2.0/powershell-toolbox-1.2.0-offline.zip"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-download"></use></svg> <span>Download scripts</span></a>
+              <a class="rfs-btn rfs-btn-outline" href="#scripts">Try examples <svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-arrow-right"></use></svg></a>
+            </div>
+            <p class="release">v1.2.0 &nbsp;·&nbsp; PowerShell 5.1 and 7 &nbsp;·&nbsp; <a href="#install">Setup</a></p>
           </div>
-          <pre class="rfs-code-block"><code>cd $HOME\Projects; git clone https://github.com/Real-Fruit-Snacks/powershell-toolbox; cd powershell-toolbox</code></pre>
         </div>
-        <p>They assume your projects live in <code>C:\Users\&lt;you&gt;\Projects</code>, and every file they write goes there. <code>Get-Help .\&lt;script&gt;.ps1 -Full</code> lists every parameter.</p>
-      </div>
-      <div class="get">
-        <div class="rfs-code-card">
-          <div class="rfs-code-head">
-            <span class="rfs-badge b-steel"><span class="k">[powershell]</span> Just one</span>
-            <button class="rfs-btn rfs-btn-outline rfs-btn-sm copy" type="button" id="one-copy" data-copy="iwr https://raw.githubusercontent.com/Real-Fruit-Snacks/powershell-toolbox/main/Invoke-RepoReview.ps1 -OutFile Invoke-RepoReview.ps1">Copy</button>
+      </section>
+
+      <section class="wrap benefits" aria-label="What you can do">
+        <article><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-git-branch"></use></svg><h2>List repositories</h2><p>See the language, visibility and last push. Export a table, CSV, JSON or PowerShell objects.</p></article>
+        <article><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-book"></use></svg><h2>Build a digest</h2><p>Collect project details from GitHub or local folders. Skip README text with <code>-SummaryOnly</code>.</p></article>
+        <article><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-shield-check"></use></svg><h2>Review one at a time</h2><p>Preview archive and delete decisions with <code>-WhatIf</code>. Keep a local log of each choice.</p></article>
+      </section>
+
+      <section id="scripts" class="wrap section" aria-labelledby="scripts-h">
+        <p class="eyebrow">Interactive examples</p>
+        <h2 id="scripts-h">Try the scripts</h2>
+        <p class="explain">Explore a fictional workspace. This page stays in your browser and never connects to your GitHub account or reads your folders.</p>
+        <noscript><p>Enable JavaScript to try the examples. The <a href="#reference">script reference</a> and <a href="#install">downloads</a> work without it.</p></noscript>
+        <div class="panel studio js">
+          <div class="choices" role="group" aria-label="Choose a script">
+            <button type="button" id="tab-list" data-view="list" aria-controls="run-list" aria-pressed="true"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-git-branch"></use></svg> List</button>
+            <button type="button" id="tab-digest" data-view="digest" aria-controls="run-digest" aria-pressed="false"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-book"></use></svg> Digest</button>
+            <button type="button" id="tab-review" data-view="review" aria-controls="run-review" aria-pressed="false"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-shield-check"></use></svg> Review</button>
           </div>
-          <pre class="rfs-code-block"><code id="one">iwr https://raw.githubusercontent.com/Real-Fruit-Snacks/powershell-toolbox/main/Invoke-RepoReview.ps1 -OutFile Invoke-RepoReview.ps1</code></pre>
-        </div>
-        <p>Each script carries everything it needs, so the one file is enough.<span class="js-only"> This line follows the script picked above.</span></p>
-      </div>
-      <div class="get">
-        <div class="rfs-code-card">
-          <div class="rfs-code-head">
-            <span class="rfs-badge b-steel"><span class="k">[powershell]</span> Prerequisite · gh CLI</span>
-            <button class="rfs-btn rfs-btn-outline rfs-btn-sm copy" type="button" data-copy="winget install GitHub.cli; gh auth login">Copy</button>
+          <div class="demo" id="run-list" role="group" aria-labelledby="list-title">
+            <div class="options">
+              <h3 id="list-title">Get-RepoList</h3>
+              <p>Export the repositories your GitHub account can see.</p>
+              <label for="format">Output format</label>
+              <select id="format" class="rfs-select">
+                <option>Table</option><option>Markdown</option><option>CSV</option><option>JSON</option><option>Object</option>
+              </select>
+              <label class="rfs-check-label"><input type="checkbox" id="forks" class="rfs-check"> Exclude forks</label>
+            </div>
+            <div class="preview">
+              <div class="bar"><span id="out-name">Sample repositories</span><span id="count"></span></div>
+              <div id="list-out"></div>
+            </div>
           </div>
-          <pre class="rfs-code-block"><code>winget install GitHub.cli; gh auth login</code></pre>
+          <div class="demo" id="run-digest" role="group" aria-labelledby="digest-title" hidden>
+            <div class="options">
+              <h3 id="digest-title">Get-RepoDigest</h3>
+              <p>Save one Markdown report to your projects folder.</p>
+              <label for="source">Include projects from</label>
+              <select id="source" class="rfs-select">
+                <option value="local">Local folders</option><option value="github">GitHub</option><option value="both">Both sources</option>
+              </select>
+              <label class="rfs-check-label"><input type="checkbox" id="summary" class="rfs-check" checked> Summary only</label>
+            </div>
+            <div class="preview">
+              <div class="bar"><span>repos-digest.md</span><span id="size"></span></div>
+              <div class="report" id="digest-out"></div>
+            </div>
+          </div>
+          <div class="demo" id="run-review" role="group" aria-labelledby="review-title" hidden>
+            <div class="options">
+              <h3 id="review-title">Invoke-RepoReview</h3>
+              <p>Practice with three examples. Forks and archived projects are skipped.</p>
+              <label for="sort">Review order</label>
+              <select id="sort" class="rfs-select">
+                <option value="pushed">Oldest push first</option><option value="name">Name</option><option value="size">Largest first</option>
+              </select>
+              <button type="button" id="restart" class="rfs-btn rfs-btn-outline rfs-btn-sm"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-refresh"></use></svg> Start over</button>
+            </div>
+            <div class="preview">
+              <div class="bar"><span>Dry run · Sample data</span><span id="position"></span></div>
+              <div id="review-live" tabindex="0" role="group" aria-label="Review sample repositories" aria-describedby="review-keys">
+                <div id="repo"></div>
+                <div class="actions" id="decisions">
+                  <button type="button" class="rfs-btn rfs-btn-beacon" data-key="k" aria-keyshortcuts="K"><kbd>K</kbd> Keep</button>
+                  <button type="button" class="rfs-btn rfs-btn-outline" data-key="a" aria-keyshortcuts="A"><kbd>A</kbd> Archive</button>
+                  <button type="button" class="rfs-btn rfs-btn-fault-outline" data-key="d" aria-keyshortcuts="D"><kbd>D</kbd> Delete</button>
+                  <button type="button" class="rfs-btn rfs-btn-outline" data-key="o" aria-keyshortcuts="O"><kbd>O</kbd> Details</button>
+                  <button type="button" class="rfs-btn rfs-btn-outline" data-key="q" aria-keyshortcuts="Q"><kbd>Q</kbd> Quit</button>
+                </div>
+                <p id="review-keys">Use the letter keys while this example has focus. O shows sample details here and opens GitHub in the live script.</p>
+              </div>
+              <div id="review-log" hidden><h4>Decision log</h4><ol></ol></div>
+            </div>
+          </div>
+          <div class="rfs-code-card">
+            <div class="rfs-code-head">
+              <span id="language"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-terminal"></use></svg> PowerShell</span>
+              <button type="button" id="copy" class="rfs-btn rfs-btn-outline rfs-btn-sm"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-copy"></use></svg> Copy command</button>
+            </div>
+            <pre class="rfs-code-block"><code id="command"></code></pre>
+          </div>
+          <p class="command-note" id="command-note"></p>
+          <div class="visually-hidden" id="announcer" role="status" aria-atomic="true"></div>
         </div>
-        <p>They wrap the <a href="https://cli.github.com/">GitHub CLI</a>, so they see whatever your <code>gh</code> login sees, private repos included. If the execution policy blocks a script: <code>powershell -ExecutionPolicy Bypass -File .\Get-RepoList.ps1</code></p>
-      </div>
-    </div>
-  </div>
-</section>
+      </section>
 
-<section class="sec" id="scripts" aria-labelledby="scripts-h">
-  <div class="wrap">
-    <h2 id="scripts-h" class="rfs-sr-only">The scripts, as Get-Help shows them</h2>
-
-    <article class="ref hang" id="ref-Get-RepoList" aria-labelledby="ref-list-h">
-      <h3 class="ref-name" id="ref-list-h"><span class="verb">Get</span><span class="hy" aria-hidden="true"></span><span class="noun"><span class="rfs-sr-only">-</span>RepoList<span class="ext">.ps1</span></span></h3>
-      <p class="label">Description</p>
-      <div class="body"><p>Pulls the repo list through the gh CLI, so private repos are included when your token can see them. Emits one row per repo: Name, Description, Visibility, Archived, Fork, Template, Empty, Language, Pushed, Stars, Url. Writes a table, objects on the pipeline, CSV, JSON, or a Markdown table. For an org's private repos the token also needs the <code>read:org</code> scope.</p></div>
-      <p class="label">Syntax</p>
-      <div class="body"><pre class="syntax">.\Get-RepoList.ps1 [[-Owner] &lt;String&gt;] [[-Format] &lt;String&gt;] [[-OutFile] &lt;String&gt;] [[-Limit] &lt;Int32&gt;] [-ExcludeForks] [&lt;CommonParameters&gt;]</pre></div>
-      <p class="label">Parameters</p>
-      <div class="body">
-        <table class="ft">
-          <thead><tr><th scope="col" data-dash="---------">Parameter</th><th scope="col" data-dash="------">Effect</th></tr></thead>
-          <tbody>
-            <tr data-param="Owner"><th scope="row"><code>-Owner</code></th><td>GitHub user or org. Defaults to the account gh is logged in as.</td></tr>
-            <tr data-param="Format"><th scope="row"><code>-Format</code></th><td>Table (default), Object, Csv, Json or Markdown.</td></tr>
-            <tr data-param="OutFile"><th scope="row"><code>-OutFile</code></th><td>Write the output to a file instead of the console. A relative path goes in your projects folder; an absolute path is used as given. Table output is written as plain text, Object output as Clixml.</td></tr>
-            <tr data-param="Limit"><th scope="row"><code>-Limit</code></th><td>Max repos to fetch. Default 1000.</td></tr>
-            <tr data-param="ExcludeForks"><th scope="row"><code>-ExcludeForks</code></th><td>Leave forks out. They are listed by default.</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <p class="label">Examples</p>
-      <div class="body">
-        <div class="rfs-code-card">
-          <div class="rfs-code-head"><span class="rfs-badge b-steel"><span class="k">[powershell]</span> Examples</span></div>
-          <pre class="rfs-code-block ex"><code>.\Get-RepoList.ps1 -Owner Real-Fruit-Snacks -Format Markdown -OutFile repos.md   <span class="i-mute"># Projects\repos.md</span>
-.\Get-RepoList.ps1 -Format Object | Where-Object Archived | Select-Object Name, Pushed
-.\Get-RepoList.ps1 -Format Csv -OutFile repos.csv -ExcludeForks</code></pre>
+      <section class="wrap section" id="install" aria-labelledby="install-h">
+        <p class="eyebrow">Release 1.2.0</p>
+        <h2 id="install-h">Download and set up</h2>
+        <div class="split">
+          <ol class="steps">
+            <li id="one"><h3>Extract the ZIP</h3><p>Compare the file with <a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/releases/download/v1.2.0/SHA256SUMS.txt">SHA256SUMS.txt</a>. Extract into a new folder and open PowerShell there. Use any of the three scripts independently.</p></li>
+            <li><h3>Choose a source</h3><p>Local digests work offline. For GitHub, install the <a href="https://cli.github.com/">GitHub CLI</a> and run <code>gh auth login</code>. Check the active account with <code>gh auth status</code>.</p></li>
+            <li><h3>Start with a preview</h3><p>Copy a command from the <a href="#scripts">examples</a> into PowerShell. Keep <code>-WhatIf</code> on for your first review. It records a log without changing GitHub.</p></li>
+          </ol>
+          <div class="panel downloads">
+            <div>
+              <h3>PowerShell scripts</h3><p>Three scripts, quick start, usage guide and license. Windows PowerShell 5.1 or PowerShell 7.</p>
+              <a class="rfs-btn rfs-btn-beacon" id="archive" href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/releases/download/v1.2.0/powershell-toolbox-1.2.0-offline.zip"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-download"></use></svg> Scripts ZIP</a>
+              <a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/releases/tag/v1.2.0">Release notes</a>
+            </div>
+            <div>
+              <h3>Windows developer kit</h3><p>Source, setup and offline test dependencies for Windows x64. PowerShell and Python are separate.</p>
+              <a class="rfs-btn rfs-btn-outline" href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/releases/download/v1.2.0/powershell-toolbox-1.2.0-dev-windows-x64.zip"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-download"></use></svg> Developer ZIP</a>
+              <a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/blob/main/CONTRIBUTING.md">Build guide</a>
+            </div>
+          </div>
         </div>
-      </div>
-    </article>
+      </section>
 
-    <article class="ref hang" id="ref-Get-RepoDigest" aria-labelledby="ref-digest-h">
-      <h3 class="ref-name" id="ref-digest-h"><span class="verb">Get</span><span class="hy" aria-hidden="true"></span><span class="noun"><span class="rfs-sr-only">-</span>RepoDigest<span class="ext">.ps1</span></span></h3>
-      <p class="label">Description</p>
-      <div class="body"><p>Made for handing a whole set of repos to an LLM as a single upload. For GitHub repos (through the gh CLI) it writes a summary table, then per repo the metadata, topics, top-level file list and README. For local folders it treats every top-level directory under each root as a project and records git info (remote, branch, commit count, uncommitted files), manifests, a file-type count and the README.</p></div>
-      <p class="label">Syntax</p>
-      <div class="body"><pre class="syntax">.\Get-RepoDigest.ps1 [-GitHub] [[-Owner] &lt;String&gt;] [-Local] [[-LocalRoot] &lt;String[]&gt;] [[-OutFile] &lt;String&gt;] [[-MaxReadmeChars] &lt;Int32&gt;] [-IncludeArchived] [-IncludeForks] [&lt;CommonParameters&gt;]</pre></div>
-      <p class="label">Parameters</p>
-      <div class="body">
-        <table class="ft">
-          <thead><tr><th scope="col" data-dash="---------">Parameter</th><th scope="col" data-dash="------">Effect</th></tr></thead>
-          <tbody>
-            <tr data-param="GitHub"><th scope="row"><code>-GitHub</code></th><td>Include GitHub repos. Needs gh, logged in with <code>gh auth login</code>.</td></tr>
-            <tr data-param="Owner"><th scope="row"><code>-Owner</code></th><td>GitHub user or org for <code>-GitHub</code>. Defaults to the account gh is logged in as.</td></tr>
-            <tr data-param="Local"><th scope="row"><code>-Local</code></th><td>Include every folder in your projects folder (default <code>C:\Users\&lt;you&gt;\Projects</code>).</td></tr>
-            <tr data-param="LocalRoot"><th scope="row"><code>-LocalRoot</code></th><td>Other folders whose top-level subfolders are treated as projects. Combines with <code>-Local</code>.</td></tr>
-            <tr data-param="OutFile"><th scope="row"><code>-OutFile</code></th><td>Where to write the digest. Default: <code>repos-digest.md</code> in your projects folder. A relative path goes in the projects folder; an absolute path is used as given.</td></tr>
-            <tr data-param="MaxReadmeChars"><th scope="row"><code>-MaxReadmeChars</code></th><td>Cut each README after this many characters. Default 8000.</td></tr>
-            <tr data-param="IncludeArchived"><th scope="row"><code>-IncludeArchived</code></th><td>Include archived GitHub repos. Skipped by default.</td></tr>
-            <tr data-param="IncludeForks"><th scope="row"><code>-IncludeForks</code></th><td>Include forked GitHub repos. Skipped by default.</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <p class="label">Examples</p>
-      <div class="body">
-        <div class="rfs-code-card">
-          <div class="rfs-code-head"><span class="rfs-badge b-steel"><span class="k">[powershell]</span> Examples</span></div>
-          <pre class="rfs-code-block ex"><code>.\Get-RepoDigest.ps1 -GitHub            <span class="i-mute"># your GitHub repos only</span>
-.\Get-RepoDigest.ps1 -GitHub -Local     <span class="i-mute"># and every folder in Projects, in one file</span>
-.\Get-RepoDigest.ps1 -GitHub -Owner Real-Fruit-Snacks -Local -OutFile all.md -MaxReadmeChars 12000</code></pre>
+      <section id="reference" class="wrap section" aria-labelledby="reference-h">
+        <p class="eyebrow">Reference</p>
+        <h2 id="reference-h">Script options</h2>
+        <p class="explain">Use <code>.\Get-RepoList.ps1 -Help</code> for examples and <code>-Version</code> to check your copy. A relative output path starts in <code>$HOME/Projects</code> unless you set <code>RFS_PROJECTS</code>.</p>
+        <div class="reference">
+          <article id="ref-Get-RepoList">
+            <h3><a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/blob/main/Get-RepoList.ps1">Get-RepoList <svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-arrow-up-right"></use></svg></a></h3>
+            <p><!-- run:syn-Get-RepoList -->List GitHub repositories with visibility, language and last push.<!-- /run:syn-Get-RepoList --></p>
+            <dl>
+              <dt data-param="Owner"><code>-Owner</code></dt><dd>GitHub user or organization. The active account is the default.</dd>
+              <dt data-param="Format"><code>-Format</code></dt><dd>Table, Object, CSV, JSON or Markdown.</dd>
+              <dt data-param="Json"><code>-Json</code></dt><dd>Shortcut for JSON output.</dd>
+              <dt data-param="OutFile"><code>-OutFile</code></dt><dd>Save the list. Object output uses CLIXML.</dd>
+              <dt data-param="Limit"><code>-Limit</code></dt><dd>Fetch up to 1,000 by default. The maximum is 10,000.</dd>
+              <dt data-param="ExcludeForks"><code>-ExcludeForks</code></dt><dd>Skip forked repositories.</dd>
+            </dl>
+          </article>
+          <article id="ref-Get-RepoDigest">
+            <h3><a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/blob/main/Get-RepoDigest.ps1">Get-RepoDigest <svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-arrow-up-right"></use></svg></a></h3>
+            <p><!-- run:syn-Get-RepoDigest -->Save a Markdown report on GitHub repositories or local folders.<!-- /run:syn-Get-RepoDigest --></p>
+            <dl>
+              <dt data-param="GitHub"><code>-GitHub</code></dt><dd>List up to 1,000 repositories from GitHub.</dd>
+              <dt data-param="Owner"><code>-Owner</code></dt><dd>Choose the GitHub user or organization.</dd>
+              <dt data-param="Local"><code>-Local</code></dt><dd>Use the projects folder.</dd>
+              <dt data-param="LocalRoot"><code>-LocalRoot</code></dt><dd>Add folders to scan.</dd>
+              <dt data-param="SummaryOnly"><code>-SummaryOnly</code></dt><dd>Skip README content, local paths and Git history.</dd>
+              <dt data-param="OutFile"><code>-OutFile</code></dt><dd>Save as repos-digest.md by default.</dd>
+              <dt data-param="MaxReadmeChars"><code>-MaxReadmeChars</code></dt><dd>Keep up to 8,000 characters by default.</dd>
+              <dt data-param="IncludeForks"><code>-IncludeForks</code></dt><dd>Include GitHub forks.</dd>
+              <dt data-param="IncludeArchived"><code>-IncludeArchived</code></dt><dd>Include archived repositories.</dd>
+            </dl>
+          </article>
+          <article id="ref-Invoke-RepoReview">
+            <h3><a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/blob/main/Invoke-RepoReview.ps1">Invoke-RepoReview <svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-arrow-up-right"></use></svg></a></h3>
+            <p><!-- run:syn-Invoke-RepoReview -->Review repositories one at a time and log each decision.<!-- /run:syn-Invoke-RepoReview --></p>
+            <dl>
+              <dt data-param="WhatIf"><code>-WhatIf</code></dt><dd>Preview choices. Write only the local decision log.</dd>
+              <dt data-param="Owner"><code>-Owner</code></dt><dd>Choose a GitHub user or organization.</dd>
+              <dt data-param="SortBy"><code>-SortBy</code></dt><dd>Sort by pushed, name or size.</dd>
+              <dt data-param="Limit"><code>-Limit</code></dt><dd>Fetch up to 1,000 by default. The maximum is 10,000.</dd>
+              <dt data-param="IncludeForks"><code>-IncludeForks</code></dt><dd>Review forks too.</dd>
+              <dt data-param="IncludeArchived"><code>-IncludeArchived</code></dt><dd>Show archived repositories.</dd>
+              <dt data-param="LogPath"><code>-LogPath</code></dt><dd>Choose where to append decisions.</dd>
+            </dl>
+          </article>
         </div>
-      </div>
-    </article>
+      </section>
 
-    <article class="ref hang" id="ref-Invoke-RepoReview" aria-labelledby="ref-review-h">
-      <h3 class="ref-name" id="ref-review-h"><span class="verb">Invoke</span><span class="hy" aria-hidden="true"></span><span class="noun"><span class="rfs-sr-only">-</span>RepoReview<span class="ext">.ps1</span></span></h3>
-      <p class="label">Description</p>
-      <div class="body"><p>Uses the gh CLI. For every repo it shows the name, visibility, size, last push, fork/archived flags and description, then asks <code>[D] delete [A] archive [K] keep [O] open in browser [Q] quit</code>. Delete asks a second time: type the repo name exactly. Every decision is appended to a log file. <code>-WhatIf</code> walks the same list without changing anything.</p></div>
-      <p class="label">Syntax</p>
-      <div class="body"><pre class="syntax">.\Invoke-RepoReview.ps1 [[-Owner] &lt;String&gt;] [[-Limit] &lt;Int32&gt;] [[-SortBy] &lt;String&gt;] [-IncludeForks] [-IncludeArchived] [[-LogPath] &lt;String&gt;] [-WhatIf] [-Confirm] [&lt;CommonParameters&gt;]</pre></div>
-      <p class="label">Parameters</p>
-      <div class="body">
-        <table class="ft">
-          <thead><tr><th scope="col" data-dash="---------">Parameter</th><th scope="col" data-dash="------">Effect</th></tr></thead>
-          <tbody>
-            <tr data-param="Owner"><th scope="row"><code>-Owner</code></th><td>GitHub user or org to list repos for. Defaults to the account gh is logged in as.</td></tr>
-            <tr data-param="Limit"><th scope="row"><code>-Limit</code></th><td>Max repos to fetch. Default 1000.</td></tr>
-            <tr data-param="SortBy"><th scope="row"><code>-SortBy</code></th><td><code>pushed</code> (oldest first, default), <code>name</code>, or <code>size</code> (largest first).</td></tr>
-            <tr data-param="IncludeForks"><th scope="row"><code>-IncludeForks</code></th><td>Include forked repos. Skipped by default.</td></tr>
-            <tr data-param="IncludeArchived"><th scope="row"><code>-IncludeArchived</code></th><td>Include archived repos. Skipped by default.</td></tr>
-            <tr data-param="LogPath"><th scope="row"><code>-LogPath</code></th><td>Where to write the decision log. Default: <code>repo-review-&lt;timestamp&gt;.log</code> in your projects folder. A relative path goes in the projects folder; an absolute path is used as given.</td></tr>
-            <tr data-param="WhatIf"><th scope="row"><code>-WhatIf</code></th><td>Walks the list and logs <code>WHATIF</code> for each archive or delete. Changes nothing.</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <p class="label">Examples</p>
-      <div class="body">
-        <div class="rfs-code-card">
-          <div class="rfs-code-head"><span class="rfs-badge b-steel"><span class="k">[powershell]</span> Examples</span></div>
-          <pre class="rfs-code-block ex"><code>.\Invoke-RepoReview.ps1 -SortBy size -WhatIf     <span class="i-mute"># a dry run, largest first</span>
-.\Invoke-RepoReview.ps1 -Owner my-org -SortBy size
-.\Invoke-RepoReview.ps1 -IncludeForks -IncludeArchived -WhatIf</code></pre>
+      <section class="wrap section" id="safety" aria-labelledby="safety-h">
+        <p class="eyebrow">Review tips</p>
+        <h2 id="safety-h">Before you run a command</h2>
+        <div class="limits">
+          <article><h3>Check the account</h3><p>Only review repositories you manage. Without <code>-WhatIf</code>, an archive needs an explicit yes. Deleting requires the exact name and can’t be undone by the script.</p></article>
+          <article><h3>Review your report</h3><p>A digest can contain private descriptions, filenames and README text. Start with <code>-SummaryOnly</code>. Check the result before sharing it.</p></article>
+          <article id="config"><h3>Set your preferences</h3><p>Set <code>RFS_THEME</code> to <code>light</code> for a light terminal or set <code>NO_COLOR</code> to <code>1</code> for plain text. Redirected output is always plain.</p></article>
         </div>
+        <div id="tested" class="more">
+          <a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/blob/main/docs/USAGE.md"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-book"></use></svg> Usage and settings</a>
+          <a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/blob/main/docs/DESIGN.md"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-code"></use></svg> How the scripts work</a>
+          <a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/actions/workflows/ci.yml"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-check-circle"></use></svg> Test results</a>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap footer-inner">
+        <span>By <a href="https://github.com/Real-Fruit-Snacks">Real-Fruit-Snacks</a></span>
+        <a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox">GitHub</a>
+        <a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/issues">Report an issue</a>
+        <a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/blob/main/LICENSE">MIT license</a>
+        <a href="#top">Back to top</a>
       </div>
-    </article>
+    </footer>
   </div>
-</section>
-
-<section class="sec" id="safety" aria-labelledby="safety-h">
-  <div class="wrap hang">
-    <h2 id="safety-h" class="label">SAFETY</h2>
-    <div class="body">
-      <p class="lede">Only <code>Invoke-RepoReview.ps1</code> changes anything on GitHub: it archives when you press A, and deletes only after you type the name.</p>
-      <ul class="rules">
-        <li><b>Delete asks again.</b> You type the repo name exactly, and case counts: <code>Open-file</code> is not <code>open-file</code>.</li>
-        <li><b><code>-WhatIf</code> changes nothing.</b> It walks the same list, prints what it would do, and logs <code>WHATIF</code>.</li>
-        <li><b>Every decision is logged</b> to <code>repo-review-&lt;time&gt;.log</code> in your projects folder: <code>KEPT</code>, <code>ARCHIVED</code>, <code>DELETED</code>, <code>FAILED</code>, <code>QUIT</code>.</li>
-        <li><b>Deleting needs the <code>delete_repo</code> scope</b> on your gh token. The script offers to add it: <code>gh auth refresh -h github.com -s delete_repo</code>. Tokens that don't list their scopes, such as fine-grained ones, skip that check.</li>
-        <li><b>There is no undo here.</b> GitHub keeps most deleted repos restorable for 90 days (Settings, Repositories, Deleted repositories). Forks, and repos that were part of a fork network, can't be restored there.</li>
-        <li><b>Nothing goes anywhere but GitHub,</b> through gh. To report a way round any of this, use <a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/security/advisories/new">private vulnerability reporting</a>.</li>
-      </ul>
-    </div>
-  </div>
-</section>
-
-<section class="sec" id="config" aria-labelledby="config-h">
-  <div class="wrap hang">
-    <h2 id="config-h" class="label">SETTINGS</h2>
-    <div class="body">
-      <table class="ft env">
-        <thead><tr><th scope="col" data-dash="--------">Variable</th><th scope="col" data-dash="------">Effect</th></tr></thead>
-        <tbody>
-          <tr><th scope="row"><code>RFS_PROJECTS</code></th><td>Your projects folder. Default <code>$HOME\Projects</code>. Relative <code>-OutFile</code> and <code>-LogPath</code> values land here; absolute paths are used as given.</td></tr>
-          <tr><th scope="row"><code>RFS_THEME</code></th><td><code>light</code> or <code>dayshift</code> for a light terminal. Dark (<code>LX 263</code>) is the default.</td></tr>
-          <tr><th scope="row"><code>NO_COLOR</code></th><td>Any value: plain text, no colour at all (<a href="https://no-color.org">no-color.org</a>).</td></tr>
-        </tbody>
-      </table>
-      <p>To set a different projects folder for good: <code>[Environment]::SetEnvironmentVariable('RFS_PROJECTS', 'D:\code', 'User')</code>, then open a new window. In an old <code>conhost</code> window without VT support, output falls back to the nearest of the 16 console colours.</p>
-    </div>
-  </div>
-</section>
-
-<section class="sec" id="tested" aria-labelledby="tested-h">
-  <div class="wrap hang">
-    <h2 id="tested-h" class="label">TESTED ON</h2>
-    <div class="body two">
-      <ul class="plain">
-        <li>Windows PowerShell 5.1 and PowerShell 7.6 on Windows Server 2025, and PowerShell 7.6 on Ubuntu 24.04: CI runs the Pester suite on every push, against a stub <code>gh</code>.</li>
-        <li>Windows 11 with Windows PowerShell 5.1 and gh 2.102: the runs on this page, against my real account.</li>
-        <li><i>Not</i> tested: macOS. It should behave like Linux; I haven't checked.</li>
-      </ul>
-      <div>
-        <h3 class="minor">KNOWN ISSUES</h3>
-        <ul class="plain">
-          <li><code>Get-RepoDigest.ps1 -GitHub</code> makes two API calls per repo. At the 1,000-repo cap that is 2,000 of GitHub's 5,000 requests an hour, so a third run within the hour can hit the limit.</li>
-          <li>All three fetch at most 1,000 repos by default (<code>-Limit</code> on two of them; the digest is fixed at 1,000).</li>
-        </ul>
+  <dialog class="rfs-dialog" id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-copy">
+    <div class="rfs-dialog-bar"></div>
+    <form class="rfs-dialog-body" method="dialog">
+      <p class="eyebrow">Fictional workspace</p>
+      <h2 class="rfs-dialog-title" id="dialog-title"></h2>
+      <p class="rfs-dialog-copy" id="dialog-copy"></p>
+      <div id="name-field" hidden>
+        <label for="confirm-name">Repository name</label>
+        <input id="confirm-name" type="text" class="rfs-input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="match">
+        <p id="match" role="status"></p>
       </div>
-    </div>
-  </div>
-</section>
-</main>
-
-<footer class="foot">
-  <div class="wrap foot-inner">
-    <nav class="foot-links" aria-label="Footer"><span>MIT</span><a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox">Source</a><a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/blob/main/docs/USAGE.md">Usage</a><a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/blob/main/SECURITY.md">Security</a><a href="https://real-fruit-snacks.github.io/rfs-brand/">rfs-brand</a><a href="https://real-fruit-snacks.github.io/">Real-Fruit-Snacks</a></nav>
-    <p class="colophon">Set in Big Shoulders Stencil, Albert Sans, and Azeret Mono · Recordings via <a href="https://github.com/Real-Fruit-Snacks/powershell-toolbox/tree/main/docs/art">docs/art</a>.</p>
-  </div>
-</footer>
-</div>
-
-<div id="toast-region" class="rfs-toast-region" popover="manual" role="region" aria-label="Notifications"></div>
-<div id="toast-sr" class="rfs-sr-only" aria-live="polite"></div>
-
-<script src="runs.js"></script>
-<script src="script.js"></script>
+      <div class="rfs-dialog-actions">
+        <button type="button" id="cancel" class="rfs-btn rfs-btn-outline" autofocus>Cancel</button>
+        <button type="submit" id="confirm" class="rfs-btn rfs-btn-fault">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+  <div role="status" class="rfs-toast-region" id="rfs-toast"></div>
 </body>
 </html>

@@ -1,50 +1,43 @@
-# Contributing
+# Contributing to PowerShell Toolbox
 
-Bug reports with the exact command and the PowerShell version (`$PSVersionTable.PSVersion`) are the most useful thing. Pull requests are welcome; for anything bigger than a fix, open an issue first.
+[Report a problem](https://github.com/Real-Fruit-Snacks/powershell-toolbox/issues/new/choose) with a minimal command, your PowerShell version and the result you expected. Substitute sample names for real projects. Use the [private channel](SECURITY.md) for vulnerabilities.
 
-## Adding or changing a script
+## Run the checks
 
-1. Name it with an approved verb (`Get-Verb`) and a singular noun: `Verb-Noun.ps1`, in the repo root.
-2. Put comment-based help first in the file (`.SYNOPSIS`, `.DESCRIPTION`, `.PARAMETER`, `.EXAMPLE`), then `#requires -Version 5.1`. If `#requires` comes before the help, `Get-Help` shows nothing.
-3. Paste the `#region rfs-common` block from an existing script, unchanged. Each script stands alone, so the block is copied, not imported. `tests/Common.Tests.ps1` fails if the copies drift. To change the block, change it in every script.
-4. Pass every output path through `Resolve-OutputPath`, so relative paths land in the projects folder (`Get-ProjectsDir`). Don't write to the current directory or hard-code a user name.
-5. Write all console output through `Write-Ink` (inks: `text`, `mute`, `ember`, `amber`, `mint`) and call `gh` only through `Invoke-Gh`. Ember marks one thing per screen. Mint only ever means success. Warnings and failures go through `Write-Warning`.
-6. Keep the file ASCII only. Windows PowerShell 5.1 misreads UTF-8 without a BOM.
-7. Add `tests/<Script>.Tests.ps1`. The stub at `tests/stub/gh.ps1` stands in for `gh`; add a case there if your script makes a new kind of call.
-8. List it: add it to `SCRIPTS` and `TRY` in `docs/art/make-art.py` and run that (it writes the README's index), give it a row, a panel and a reference block in `docs/index.html`, and add a line to `CHANGELOG.md`. `tests/Docs.Tests.ps1` fails until the page and the README match the script's help. If it's safe to run for real, add a scenario to `docs/art/Record-Runs.ps1` so the page can replay it.
-
-## Checks
+Use the versions in [tools/versions.psd1](tools/versions.psd1). Install the pinned PowerShell modules in an isolated test environment. Install the [artwork dependencies](tools/requirements.txt) in a Python 3.14 virtual environment.
 
 ```powershell
 Invoke-ScriptAnalyzer -Path . -Settings ./PSScriptAnalyzerSettings.psd1
 Invoke-Pester ./tests
+python tools/check-art.py
 ```
 
-CI runs both on Windows PowerShell 5.1, PowerShell 7 on Windows, and PowerShell 7 on Ubuntu. It also reruns `python docs/art/make-art.py` (after `pip install -r docs/art/requirements.txt`) and fails if the README art, `docs/runs.js` or the transcripts in `docs/index.html` and `README.md` change.
+CI checks Windows PowerShell 5.1 and PowerShell 7 on Windows, plus PowerShell 7 on Ubuntu. The Pester suite uses [tests/stub/gh.ps1](tests/stub/gh.ps1) with fictional data. Tests should never need a GitHub account or real repository access.
 
-## Developing offline
+For offline development, use the Windows x64 developer ZIP on the [release page](https://github.com/Real-Fruit-Snacks/powershell-toolbox/releases/latest). Check its checksum before extracting. Open the kit root in a new PowerShell window, run `.\offline\setup.ps1` and follow `offline/README.md`. The kit contains modules, wheels and their licenses. Install PowerShell and Python separately.
 
-Every release has `powershell-toolbox-<version>-dev-windows-x64.zip`, a dev kit for a Windows x64 machine with no network: the repo at that tag, plus Pester and PSScriptAnalyzer, the Python wheels for the art, their licences, and `offline/setup.ps1`.
+## Change a script
+
+1. Keep each root script independent and ASCII-compatible with Windows PowerShell 5.1. Start with comment-based help followed by `#requires -Version 5.1`.
+2. Keep `rfs-common` identical across scripts. Use `Resolve-OutputPath` for paths and `Invoke-Gh` for GitHub operations. Separate status messages from data flowing through the pipeline.
+3. Add a focused Pester test and extend the stub when a new GitHub CLI call is needed. Exercise empty results, redirected output and failures. Check `-WhatIf` and cancellation for changes to review actions.
+4. Update the README table, [usage guide](docs/USAGE.md), [page reference](docs/index.html), [interactive examples](docs/script.js) and [changelog](CHANGELOG.md). Run the documentation tests against the script help.
+
+## Change the project page
+
+Serve `docs` locally with `python -m http.server 8080 --bind 127.0.0.1 --directory docs`. Check both themes, keyboard control, reduced motion, narrow layouts, zoom, high contrast and the fallback when JavaScript is disabled. Compare copied commands with fixture output.
+
+To edit the cover, use [cover.toml](docs/assets/cover.toml) and [toolbox.svg](docs/assets/toolbox.svg). The renderer expects an adjacent [rfs-brand](https://github.com/Real-Fruit-Snacks/rfs-brand) checkout at v3.1.2. Its cover and icon tools have separate rendering dependencies. The offline kit checks existing files without the renderer.
 
 ```powershell
-Unblock-File .\powershell-toolbox-<version>-dev-windows-x64.zip
-Expand-Archive .\powershell-toolbox-<version>-dev-windows-x64.zip -DestinationPath $HOME\Projects
-cd $HOME\Projects\powershell-toolbox-<version>-dev
-.\offline\setup.ps1
+python tools/cover.py
+python ../rfs-brand/tools/make-app-icon.py --svg docs/icon.svg --out docs --favicon-pngs
+python tools/check-art.py
 ```
 
-`setup.ps1` loads the bundled modules into that window at the pinned versions, builds a Python venv from the wheels, says what's missing, and prints the lint, test and art commands to run next. It sets up that window only; in a new one, run it again. If scripts are blocked, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` first.
+## Prepare a release
 
-The kit doesn't bundle runtimes or outside tools. `offline/README.md` in it lists each with the exact version CI built and tested the kit with and a link to its offline installer: PowerShell 7 (Windows PowerShell 5.1 comes with Windows), Python 3.14 for the art check, and, optionally, git and gh. The tests don't need gh; they use the stub.
-
-`tools/build-dev-kit.ps1` builds the kit, the offline zip of the scripts and `SHA256SUMS.txt` into `dist/` (`pwsh ./tools/build-dev-kit.ps1`, with the network). `tools/dev-kit/` holds the kit's `setup.ps1` and `README.md`. Pester, PSScriptAnalyzer and the Python version are pinned in `tools/versions.psd1`, which CI reads too, so change them there.
-
-## Releasing
-
-1. Move `## Unreleased` in `CHANGELOG.md` to `## vX.Y.Z — <date>`, with a one-paragraph summary under it. The summary becomes the release notes.
-2. Push, then run the `offline` workflow on main (Actions > offline > Run workflow). It builds the downloads and runs the lint, tests and art check from the unzipped kit with the network cut off, on Windows PowerShell 5.1 and PowerShell 7.
-3. When it and CI are green, tag the commit `vX.Y.Z` and push the tag. `release.yml` checks the changelog, runs CI and the offline checks again, and publishes the release with the downloads.
-
-## Writing
-
-Plain, specific, no emoji, no exclamation marks. Error messages say what to run next.
+1. Update all three script versions, the site downloads and the guide. Begin the changelog section with `## vX.Y.Z — YYYY-MM-DD` and a short release summary.
+2. Run the checks on the intended commit. Run the **release** workflow on that same ref. It validates versions and builds both ZIPs with [build-dev-kit.ps1](tools/build-dev-kit.ps1). The offline jobs test fresh extractions with the package sources blocked.
+3. Review the workflow artifact and compare `SHA256SUMS.txt` with the ZIPs. Exercise an upgrade in a temporary folder. Review the source tree for accidental reports, local instructions, credentials and generated caches.
+4. The repository owner publishes the checked commit and the three files after the checks pass. Verify the downloads, README, Pages and social preview on GitHub.

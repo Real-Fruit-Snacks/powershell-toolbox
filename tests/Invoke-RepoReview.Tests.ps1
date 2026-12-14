@@ -34,23 +34,23 @@ Describe 'Invoke-RepoReview' {
     It 'skips forks and archived repos, oldest push first, and logs keeps' {
         Set-Answers 'k', 'K'
         $r = Invoke-Review
-        $r.Text | Should -Match 'Reviewing 2 repos, sorted by pushed'
+        $r.Text | Should -Match 'Repositories  2  /  oldest push first'
         $r.Log[0] | Should -Match 'KEPT\s+test-owner/no-readme'
         $r.Log[1] | Should -Match 'KEPT\s+test-owner/alpha-tool'
-        $r.Text | Should -Match 'Done. Deleted: 0  Archived: 0  Kept: 2  Failed: 0'
-        $r.Text | Should -Match 'last push never'
+        $r.Text | Should -Match '(?s)Done. Kept 2  Failed 0.*Archived 0  Deleted 0'
+        $r.Text | Should -Match 'Last push  never'
     }
 
     It 'deletes only after the exact, case-sensitive name' {
         Set-Answers 'd', 'No-Readme', 'd', 'no-readme', 'k'
         $r = Invoke-Review
-        $r.Text | Should -Match "Name didn't match. Not deleted."
+        $r.Text | Should -Match "Name did not match. Deletion canceled."
         @($r.Calls | Where-Object { $_ -like 'repo delete*' }) | Should -Be @('repo delete test-owner/no-readme --yes')
         $r.Log[0] | Should -Match 'DELETED\s+test-owner/no-readme'
     }
 
     It 'archives' {
-        Set-Answers 'k', 'a'
+        Set-Answers 'k', 'a', 'yes'
         $r = Invoke-Review
         $r.Calls | Should -Contain 'repo archive test-owner/alpha-tool --yes'
         $r.Log[1] | Should -Match 'ARCHIVED\s+test-owner/alpha-tool'
@@ -59,16 +59,17 @@ Describe 'Invoke-RepoReview' {
     It 'quits without closing the PowerShell session' {
         Set-Answers 'q'
         $r = Invoke-Review
-        $r.Text | Should -Match 'Stopped. Deleted: 0  Archived: 0  Kept: 0  Failed: 0  Remaining: 2'
+        $r.Text | Should -Match 'Stopped. Kept 0  Failed 0  Remaining 2'
         $r.Log[0] | Should -Match 'QUIT\s+test-owner/no-readme\s+stopped at 1/2'
     }
 
     It 'changes nothing under -WhatIf' {
         Set-Answers 'd', 'no-readme', 'a'
         $r = Invoke-Review -Params @{ WhatIf = $true }
-        $r.Text | Should -Match 'Dry run: nothing will change.'
+        $r.Text | Should -Match 'Dry run. Only the local decision log will change.'
         $r.Calls | Where-Object { $_ -match '^repo (delete|archive)' } | Should -BeNullOrEmpty
-        $r.Log | Should -Match 'WHATIF'
+        @($r.Log | Where-Object { $_ -match 'WHATIF' }).Count | Should -Be 2
+        $r.Text | Should -Match 'Preview only  Archive 1  Delete 1'
     }
 
     It 'counts and logs a failed delete' {
@@ -77,23 +78,37 @@ Describe 'Invoke-RepoReview' {
         $r = Invoke-Review
         $r.Text | Should -Match 'Delete failed'
         $r.Log[0] | Should -Match 'FAILED\s+test-owner/no-readme\s+gh repo delete returned non-zero'
-        $r.Text | Should -Match 'Failed: 1'
+        $r.Text | Should -Match 'Failed 1'
     }
 
-    It 'offers to add the delete_repo scope when the token lacks it' {
+    It 'does not request extra permissions when reviewing' {
         $env:RFS_TEST_SCOPES = "'repo', 'gist'"
-        Set-Answers 'n', 'q'
+        Set-Answers 'q'
         $r = Invoke-Review
-        $r.Text | Should -Match 'does not have the delete_repo scope'
-        $r.Text | Should -Match 'Continuing. Deletes may be rejected.'
-        $r.Calls | Should -Not -Contain 'auth refresh -h github.com -s delete_repo'
+        @($r.Calls | Where-Object { $_ -like 'auth status*' }).Count | Should -Be 1
+        $r.Calls | Where-Object { $_ -like 'auth refresh*' } | Should -BeNullOrEmpty
+    }
+
+    It 'declines a blank archive confirmation and a padded delete name' {
+        Set-Answers 'a', '', 'd', ' no-readme ', 'k', 'q'
+        $r = Invoke-Review
+        $r.Text | Should -Match 'Archive canceled'
+        $r.Text | Should -Match 'Deletion canceled'
+        $r.Calls | Where-Object { $_ -match '^repo (delete|archive)' } | Should -BeNullOrEmpty
+        $r.Log[0] | Should -Match 'KEPT\s+test-owner/no-readme'
+    }
+
+    It 'stops before offering actions if the decision log cannot be opened' {
+        $reviewLog = $TestDrive
+        { Invoke-Review } | Should -Throw '*file for -LogPath*'
+        Get-GhCalls $ghLog | Where-Object { $_ -match '^repo (delete|archive)' } | Should -BeNullOrEmpty
     }
 
     It 'opens the repo in the browser, then asks again' {
         Set-Answers 'o', 'x', 'k', 'k'
         $r = Invoke-Review
         Should -Invoke Start-Process -Times 1 -ParameterFilter { $FilePath -eq 'https://github.com/test-owner/no-readme' }
-        $r.Text | Should -Match 'Enter D, A, K, O or Q.'
+        $r.Text | Should -Match 'Enter K, O, Q, A or D.'
     }
 
     It 'sorts by size, largest first' {

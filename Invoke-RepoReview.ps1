@@ -1,15 +1,19 @@
 <#
 .SYNOPSIS
-Walks through your GitHub repos one at a time: delete, archive or keep each.
+Review repositories one at a time and log each decision.
 
 .DESCRIPTION
-Uses the gh CLI. For every repo it shows the name, visibility, size, last push,
-fork/archived flags and description, then asks:
+Shows visibility, size, last push, description and URL for each repository.
+Choose K to keep it, O to open it, A to archive it, D to delete it or Q to quit.
+Archive requires an explicit yes. Delete requires the exact case-sensitive name.
+Start with -WhatIf. GitHub stays unchanged, but the script still writes a local
+log. The script never requests additional GitHub permissions.
 
-    [D] delete   [A] archive   [K] keep   [O] open in browser   [Q] quit
+.PARAMETER Help
+Show the full command reference without using GitHub. Also accepts --help.
 
-Delete asks a second time: type the repo name exactly. Every decision is
-appended to a log file. -WhatIf walks the same list without changing anything.
+.PARAMETER Version
+Show the version and exit. Also accepts --version.
 
 .PARAMETER Owner
 GitHub user or org to list repos for. Defaults to the account gh is logged in as.
@@ -32,17 +36,16 @@ projects folder. A relative path goes in the projects folder; an absolute path
 is used as given.
 
 .EXAMPLE
-.\Invoke-RepoReview.ps1
+.\Invoke-RepoReview.ps1 -SortBy size -WhatIf
+Preview decisions, largest repository first.
 
 .EXAMPLE
-.\Invoke-RepoReview.ps1 -Owner my-org -SortBy size
-
-.EXAMPLE
-.\Invoke-RepoReview.ps1 -IncludeForks -IncludeArchived -WhatIf
+.\Invoke-RepoReview.ps1 -Owner my-org -IncludeForks -WhatIf
+Preview a review for an organization.
 
 .NOTES
-Deleting needs the delete_repo scope. The script offers to add it; to do it by hand:
-    gh auth refresh -h github.com -s delete_repo
+Without -WhatIf, archive and delete are live GitHub operations. Use only with
+repositories you manage. Deletion cannot be undone by this script.
 #>
 
 #requires -Version 5.1
@@ -60,41 +63,68 @@ param(
 
     [switch] $IncludeArchived,
 
-    [string] $LogPath
+    [string] $LogPath,
+    [Alias('-Help')] [switch] $Help,
+    [Alias('-Version')] [switch] $Version
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 #region rfs-common -- identical in every script; tests/Common.Tests.ps1 fails if they drift
+# Each script is a complete download. Keep status messages off the object pipeline.
 function Write-Ink {
-    # One line of console output in the RFS palette. Nightshift unless RFS_THEME=dayshift.
-    # 24-bit color when the host understands VT sequences, the nearest ConsoleColor
-    # otherwise, plain text when NO_COLOR is set.
     [CmdletBinding()]
     param(
         [Parameter(Position = 0)] [AllowEmptyString()] [string] $Text = '',
-        [Parameter(Position = 1)] [ValidateSet('text', 'mute', 'ember', 'amber', 'mint')] [string] $Ink = 'text',
+        [Parameter(Position = 1)] [ValidateSet('text', 'mute', 'steel', 'ember', 'amber', 'mint', 'fault')] [string] $Ink = 'text',
         [switch] $NoNewline
     )
-    $dayshift = "$env:RFS_THEME" -ieq 'dayshift' -or "$env:RFS_THEME" -ieq 'light'
-    if ($env:NO_COLOR) { Write-Host $Text -NoNewline:$NoNewline; return }
+    # Display descriptions on one line. A repository's text is never a terminal command.
+    $Text = $Text -replace '[\x00-\x1f\x7f-\x9f]', ' '
+    if ($env:NO_COLOR -or $env:TERM -eq 'dumb' -or [Console]::IsOutputRedirected) {
+        Write-Host $Text -NoNewline:$NoNewline
+        return
+    }
+    $light = $env:RFS_THEME -in 'dayshift', 'light'
     if ($Host.UI.SupportsVirtualTerminal) {
-        $rgb = if ($dayshift) {
-            @{ text = '13;16;22'; mute = '82;91;105'; ember = '173;61;10'; amber = '136;88;0'; mint = '18;114;71' }
+        $rgb = if ($light) {
+            @{ text = '13;16;22'; mute = '82;91;105'; steel = '22;70;105'; ember = '173;61;10'; amber = '136;88;0'; mint = '18;114;71'; fault = '185;28;46' }
         } else {
-            @{ text = '244;245;248'; mute = '179;181;192'; ember = '255;146;84'; amber = '255;194;71'; mint = '61;220;151' }
+            @{ text = '244;245;248'; mute = '179;181;192'; steel = '116;184;232'; ember = '255;146;84'; amber = '255;194;71'; mint = '61;220;151'; fault = '255;92;108' }
         }
         $esc = [char]27
         Write-Host "$esc[38;2;$($rgb[$Ink])m$Text$esc[0m" -NoNewline:$NoNewline
     } else {
-        $console = if ($dayshift) {
-            @{ text = 'Black'; mute = 'DarkGray'; ember = 'DarkRed'; amber = 'DarkYellow'; mint = 'DarkGreen' }
+        $colors = if ($light) {
+            @{ text = 'Black'; mute = 'DarkGray'; steel = 'DarkBlue'; ember = 'DarkRed'; amber = 'DarkYellow'; mint = 'DarkGreen'; fault = 'DarkRed' }
         } else {
-            @{ text = 'Gray'; mute = 'DarkGray'; ember = 'DarkYellow'; amber = 'Yellow'; mint = 'Green' }
+            @{ text = 'White'; mute = 'Gray'; steel = 'Cyan'; ember = 'DarkYellow'; amber = 'Yellow'; mint = 'Green'; fault = 'Red' }
         }
-        Write-Host $Text -ForegroundColor $console[$Ink] -NoNewline:$NoNewline
+        Write-Host $Text -ForegroundColor $colors[$Ink] -NoNewline:$NoNewline
     }
+}
+
+function Get-DisplayWidth {
+    if ([Console]::IsOutputRedirected) { return 100 }
+    try {
+        $columns = $Host.UI.RawUI.WindowSize.Width
+        if ($columns -gt 1) { return [Math]::Min(160, ($columns - 1)) }
+    } catch { Write-Verbose 'Using the default line width.' }
+    return 80
+}
+
+function Write-Notice ([string] $Message) {
+    if ($fileRun) { [Console]::Error.WriteLine("[!] $Message") }
+    else { Write-Warning "[!] $Message" }
+}
+
+function Write-UsageError ([string] $Message) {
+    if ($fileRun) {
+        [Console]::Error.WriteLine("[x] $Message")
+        exit 2
+    }
+    throw "[x] $Message"
 }
 
 function Invoke-Gh {
@@ -130,10 +160,10 @@ function Invoke-Gh {
 function Assert-Gh {
     # Stops with a plain message when gh is missing or logged out.
     if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
-        throw 'gh not found. Install it from https://cli.github.com, then run: gh auth login'
+        throw 'GitHub CLI is missing. Install it from https://cli.github.com and run gh auth login.'
     }
     if ((Invoke-Gh @('auth', 'status')).ExitCode -ne 0) {
-        throw 'gh is not logged in. Run: gh auth login'
+        throw 'GitHub CLI has no active session. Run gh auth login and try again.'
     }
 }
 function Get-ProjectsDir {
@@ -164,28 +194,32 @@ function ConvertFrom-GhJson ([string] $Json) {
     $parsed = ConvertFrom-Json -InputObject $Json
     foreach ($item in $parsed) { $item }
 }
+
+# With -File, return a plain error and process status. When invoked in another
+# script, preserve PowerShell's normal exceptions and warning stream.
+$fileRun = @(Get-PSCallStack).Count -eq 1 -and -not $MyInvocation.Line
+trap {
+    if ($fileRun) {
+        $message = $_.Exception.Message -replace '[\x00-\x1f\x7f-\x9f]+', ' '
+        [Console]::Error.WriteLine("[x] $message")
+        exit 1
+    }
+    throw $_
+}
+if ($Version) { "$([IO.Path]::GetFileNameWithoutExtension($PSCommandPath)) v1.2.0"; return }
+if ($Help) {
+    $helpText = Get-Help -Name $PSCommandPath -Full | Out-String -Width ([Math]::Max(40, (Get-DisplayWidth)))
+    $helpText -replace '\x1b\[[0-9;]*m', ''
+    return
+}
+if ($Owner -and $Owner -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_-]*$') {
+    Write-UsageError 'Use a GitHub user or organization name for -Owner. Leave out the URL and repository name.'
+}
 #endregion rfs-common
 
 Assert-Gh
-if (-not $LogPath) { $LogPath = 'repo-review-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date) }
+if (-not $LogPath) { $LogPath = 'repo-review-{0:yyyyMMdd-HHmmss-fff}.log' -f (Get-Date) }
 $LogPath = Resolve-OutputPath $LogPath
-
-# Deletes fail without the delete_repo scope; offer to add it up front. Skipped
-# under -WhatIf, and when gh does not print scopes (fine-grained tokens).
-$status = Invoke-Gh @('auth', 'status')
-$scopeLine = ("$($status.Out)`n$($status.Err)" -split '\r?\n' | Where-Object { $_ -match 'Token scopes:' } | Select-Object -First 1)
-if (-not $WhatIfPreference -and $scopeLine -and $scopeLine -notmatch 'delete_repo') {
-    Write-Ink ''
-    Write-Ink "Your gh token does not have the delete_repo scope, so deletes will fail." amber
-    $answer = "$(Read-Host 'Add it now with gh auth refresh -h github.com -s delete_repo? [y/N]')".Trim()
-    if ($answer -match '^[Yy]') {
-        # Interactive: gh opens a browser, so it runs directly rather than through Invoke-Gh.
-        & gh auth refresh -h github.com -s delete_repo
-        if ($LASTEXITCODE -ne 0) { throw 'gh auth refresh failed.' }
-    } else {
-        Write-Ink 'Continuing. Deletes may be rejected.' amber
-    }
-}
 
 # --- fetch -------------------------------------------------------------------
 
@@ -193,9 +227,9 @@ $ghArgs = @('repo', 'list')
 if ($Owner) { $ghArgs += $Owner }
 $ghArgs += @('--limit', "$Limit", '--json', 'name,nameWithOwner,description,isPrivate,isFork,isArchived,diskUsage,pushedAt,url')
 
-Write-Ink 'Fetching repos' mute
+Write-Ink '[i] Looking up repositories' steel
 $list = Invoke-Gh $ghArgs
-if ($list.ExitCode -ne 0) { throw "gh repo list failed:`n$($list.Err)" }
+if ($list.ExitCode -ne 0) { throw "Could not list repositories. Check the owner and your access. $($list.Err)" }
 $repos = @(ConvertFrom-GhJson $list.Out)
 
 if (-not $IncludeForks)    { $repos = @($repos | Where-Object { -not $_.isFork }) }
@@ -208,7 +242,12 @@ switch ($SortBy) {
 }
 
 $repos = @($repos)
-if ($repos.Count -eq 0) { Write-Ink 'No repos matched.'; return }
+if ($repos.Count -eq 0) { Write-Ink '[i] No repos matched. Check the owner and filters.' steel; return }
+
+# Check that a decision can be recorded before offering a live action.
+if (Test-Path -LiteralPath $LogPath -PathType Container) { throw 'Use a file for -LogPath, not a folder.' }
+$logFile = [IO.File]::Open($LogPath, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+$logFile.Dispose()
 
 # --- helpers -----------------------------------------------------------------
 
@@ -225,26 +264,45 @@ function Add-ReviewLog ([string] $Action, [pscustomobject] $Repo, [string] $Note
 }
 
 function Write-Summary ([string] $Label, [string] $Tail = '') {
-    Write-Ink "$Label Deleted: $deleted  Archived: $archived  Kept: $kept  Failed: $failed$Tail"
-    Write-Ink "Log: $LogPath" mute
+    $status = if ($failed) { '[x]' } elseif ($Label -eq 'Stopped.') { '[i]' } else { '[ok]' }
+    $ink = if ($failed) { 'fault' } elseif ($Label -eq 'Stopped.') { 'steel' } else { 'mint' }
+    Write-Ink "$status $Label Kept $kept  Failed $failed$Tail" $ink
+    if ($WhatIfPreference) {
+        Write-Ink "    Preview only  Archive $wouldArchive  Delete $wouldDelete" amber
+    } else {
+        Write-Ink "    Archived $archived  Deleted $deleted" text
+    }
+    Write-Ink "    Log  $LogPath" mute
+    if ($failed -and $fileRun) {
+        [Console]::Error.WriteLine("[x] $failed action(s) failed. See $LogPath.")
+        exit 1
+    }
 }
 
 # --- review ------------------------------------------------------------------
 
-$deleted = 0; $archived = 0; $kept = 0; $failed = 0
+$deleted = 0
+$archived = 0
+$kept = 0
+$failed = 0
+$wouldArchive = 0
+$wouldDelete = 0
 $total = $repos.Count
-$rule = '-' * 70
-$dryRun = if ($WhatIfPreference) { ' Dry run: nothing will change.' } else { '' }
-
-Write-Ink ''
-Write-Ink "Reviewing $total repos, sorted by $SortBy.$dryRun" text
-Write-Ink "Log: $LogPath" mute
+$rule = '-' * [Math]::Min(68, (Get-DisplayWidth))
+$sortTitle = @{ pushed = 'oldest push first'; size = 'largest first'; name = 'by name' }
+Write-Ink "[i] Repositories  $total  /  $($sortTitle[$SortBy])" steel
+if ($WhatIfPreference) {
+    Write-Ink '[i] Dry run. Only the local decision log will change.' steel
+} else {
+    Write-Ink '[!] Live review. Confirmed actions change GitHub.' amber
+}
+Write-Ink "    Log  $LogPath" mute
 Write-Ink ''
 
 for ($i = 0; $i -lt $total; $i++) {
     $r = $repos[$i]
     $pushed = if ($r.pushedAt) { [datetime]$r.pushedAt } else { $null }
-    $when = if ($pushed) { '{0:yyyy-MM-dd} ({1} days ago)' -f $pushed, (New-TimeSpan -Start $pushed -End (Get-Date)).Days } else { 'never' }
+    $when = if ($pushed) { $pushed.ToUniversalTime().ToString('yyyy-MM-dd') + ' UTC' } else { 'never' }
     $vis = if ($r.isPrivate) { 'private' } else { 'public' }
     $flags = @()
     if ($r.isFork)     { $flags += 'fork' }
@@ -253,48 +311,74 @@ for ($i = 0; $i -lt $total; $i++) {
     Write-Ink $rule mute
     Write-Ink ('[{0}/{1}] ' -f ($i + 1), $total) ember -NoNewline
     Write-Ink $r.nameWithOwner
-    Write-Ink ('   {0,-8} {1,-9} last push {2} {3}' -f $vis, (Format-Size $r.diskUsage), $when, ($flags -join ' ')).TrimEnd() mute
+    $meta = @($vis, (Format-Size $r.diskUsage)) + $flags
+    Write-Ink "   $($meta -join '  /  ')" steel
+    Write-Ink "   Last push  $when" mute
     if ($r.description) { Write-Ink "   $($r.description)" }
     Write-Ink "   $($r.url)" mute
     Write-Ink ''
 
     $decided = $false
     while (-not $decided) {
-        $archiveOption = if ($r.isArchived) { '' } else { '[A] archive   ' }
-        Write-Ink "   [D] delete   $archiveOption[K] keep   [O] open in browser   [Q] quit  " amber -NoNewline
-        $choice = "$(Read-Host)".Trim().ToUpper()
+        Write-Ink '   [K] Keep   [O] Open   [Q] Quit' steel
+        $archiveOption = if ($r.isArchived) { '' } else { '[A] Archive   ' }
+        Write-Ink "   ${archiveOption}[D] Delete" amber
+        Write-Ink '   Choice > ' ember -NoNewline
+        $answer = Read-Host
+        $choice = if ($null -eq $answer -or ([Console]::IsInputRedirected -and "$answer" -eq '')) { 'Q' } else { "$answer".Trim().ToUpperInvariant() }
 
         switch ($choice) {
             'A' {
-                if ($r.isArchived) { Write-Ink '   Already archived.' mute; break }
+                if ($r.isArchived) { Write-Ink '[i] Already archived. Keep it or choose another action.' steel; break }
+                if (-not $WhatIfPreference) {
+                    Write-Ink "[!] Make $($r.nameWithOwner) read-only? [y/N] " amber -NoNewline
+                    if ("$(Read-Host)".Trim() -notmatch '^(y|yes)$') {
+                        Write-Ink '[i] Archive canceled. Choose another action.' steel
+                        break
+                    }
+                }
                 if (-not $PSCmdlet.ShouldProcess($r.nameWithOwner, 'Archive repository')) {
-                    Add-ReviewLog -Action 'WHATIF' -Repo $r -Note 'archive'
+                    if ($WhatIfPreference) {
+                        $wouldArchive++
+                        Add-ReviewLog -Action 'WHATIF' -Repo $r -Note 'archive'
+                    } else {
+                        Add-ReviewLog -Action 'SKIPPED' -Repo $r -Note 'archive'
+                        Write-Ink '[i] Archive skipped.' steel
+                    }
                 } elseif ((Invoke-Gh @('repo', 'archive', $r.nameWithOwner, '--yes')).ExitCode -eq 0) {
-                    Write-Ink '   Archived. Read-only now; unarchive from the repo settings.' mint
+                    Write-Ink '[ok] Archived. The repository is read-only.' mint
                     Add-ReviewLog -Action 'ARCHIVED' -Repo $r
                     $archived++
                 } else {
-                    Write-Warning 'Archive failed.'
+                    Write-Notice "Archive failed for $($r.nameWithOwner). Check your GitHub access and connection."
                     Add-ReviewLog -Action 'FAILED' -Repo $r -Note 'gh repo archive returned non-zero'
                     $failed++
                 }
                 $decided = $true
             }
             'D' {
-                Write-Ink "   Type '$($r.name)' to confirm deletion: " amber -NoNewline
-                $confirm = "$(Read-Host)".Trim()
+                if ($WhatIfPreference) { Write-Ink '[i] Preview deletion. GitHub stays unchanged.' steel }
+                else { Write-Ink "[!] Delete $($r.nameWithOwner) on GitHub. This script cannot undo it." fault }
+                Write-Ink "    Type '$($r.name)' exactly or press Enter to cancel > " amber -NoNewline
+                $confirm = Read-Host
                 if ($confirm -cne $r.name) {
-                    Write-Ink "   Name didn't match. Not deleted." mute
+                    Write-Ink '[!] Name did not match. Deletion canceled.' amber
                     break
                 }
                 if (-not $PSCmdlet.ShouldProcess($r.nameWithOwner, 'Delete repository')) {
-                    Add-ReviewLog -Action 'WHATIF' -Repo $r -Note 'delete'
+                    if ($WhatIfPreference) {
+                        $wouldDelete++
+                        Add-ReviewLog -Action 'WHATIF' -Repo $r -Note 'delete'
+                    } else {
+                        Add-ReviewLog -Action 'SKIPPED' -Repo $r -Note 'delete'
+                        Write-Ink '[i] Deletion skipped.' steel
+                    }
                 } elseif ((Invoke-Gh @('repo', 'delete', $r.nameWithOwner, '--yes')).ExitCode -eq 0) {
-                    Write-Ink '   Deleted.' mint
+                    Write-Ink "[ok] Deleted $($r.nameWithOwner)." mint
                     Add-ReviewLog -Action 'DELETED' -Repo $r
                     $deleted++
                 } else {
-                    Write-Warning 'Delete failed. Missing delete_repo scope? Run: gh auth refresh -h github.com -s delete_repo'
+                    Write-Notice "Delete failed for $($r.nameWithOwner). Check repository permissions and GitHub CLI access."
                     Add-ReviewLog -Action 'FAILED' -Repo $r -Note 'gh repo delete returned non-zero'
                     $failed++
                 }
@@ -303,19 +387,25 @@ for ($i = 0; $i -lt $total; $i++) {
             'K' {
                 Add-ReviewLog -Action 'KEPT' -Repo $r
                 $kept++
+                Write-Ink '[ok] Kept.' mint
                 $decided = $true
             }
             'O' {
-                Start-Process $r.url
+                if ($r.url -notmatch '^https://[^/]+/[^/]+/[^/]+/?$') {
+                    Write-Ink '[!] Cannot open this repository URL.' amber
+                    break
+                }
+                Start-Process -FilePath $r.url
             }
             'Q' {
                 Add-ReviewLog -Action 'QUIT' -Repo $r -Note "stopped at $($i + 1)/$total"
                 Write-Ink ''
-                Write-Summary -Label 'Stopped.' -Tail "  Remaining: $($total - $i)"
+                Write-Summary -Label 'Stopped.' -Tail "  Remaining $($total - $i)"
                 return
             }
             default {
-                Write-Ink '   Enter D, A, K, O or Q.' mute
+                $choices = if ($r.isArchived) { 'K, O, Q or D' } else { 'K, O, Q, A or D' }
+                Write-Ink "[!] Enter $choices." amber
             }
         }
     }

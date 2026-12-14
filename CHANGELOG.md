@@ -1,11 +1,26 @@
 # Changelog
 
-## Unreleased
+## v1.2.0 — 2026-12-14
+
+PowerShell Toolbox adds a short project inventory, clearer review confirmations and consistent exports. Try all three scripts with fictional projects on the new project page. The scripts ZIP now includes the offline guide.
+
+### Added
+
+- Run `Get-RepoDigest.ps1 -Local -SummaryOnly` to list project names without reading project files. With `-GitHub`, the summary skips README and file-list requests.
+- Check any script with `-Help` or `-Version` before signing in. Use `Get-RepoList.ps1 -Json` for JSON output.
+- Try the web examples in dark and light themes. Change a format or filter, practice a review, and copy the corresponding command. All copied review commands include `-WhatIf`.
+
+### Changed
+
+- Review shows the active project, checks the log location and separates simulated actions from real counts. A live archive requires a separate yes. Deletion requires an exact, case-sensitive name. The script no longer tries to expand account permissions.
+- Tables adapt to small terminals. Redirected text and `NO_COLOR` output use plain labels. The developer kit now validates the actual covers, fonts and install icons offline.
+- The release workflow builds candidate downloads for review. The repository owner publishes the checked files separately.
 
 ### Fixed
 
-- `Get-RepoDigest.ps1` copied credentials from a local repo's remote URL (`https://user:token@...`, `gcrypt::https://user:token@...`) into the digest. The `user:password@` part is now left out; an ssh login name with no password (`ssh://git@host/...`) stays.
-- `Get-RepoDigest.ps1 -GitHub` wrote `No README found` when fetching a README failed (rate limit, network, permissions), and dropped the file list without a word. Only a 404 now counts as missing; other failures get a warning and a note in the digest.
+- Empty list results preserve JSON and CSV structure. Newer PowerShell releases no longer add a warning ahead of the CSV header.
+- The digest removes credentials and query strings from remote URLs and omits the computer name. It skips linked project directories. If no local root is available for a local-only report, it leaves the previous report in place.
+- A failed GitHub file-list or README request is recorded in the digest. Only a 404 is treated as a missing resource.
 
 ## v1.1.0 — 2026-11-05
 

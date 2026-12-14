@@ -1,241 +1,354 @@
-// powershell-toolbox page: Cyclorama Dawn v2.1.0 theme switch (Dark LX 263 default),
-// copy buttons with semantic toasts, and interactive console replaying real runs (window.RUNS).
-(function () {
-  var root = document.documentElement, R = window.RUNS;
-  var still = matchMedia('(prefers-reduced-motion: reduce)');
-  var $ = function (s, el) { return (el || document).querySelector(s); };
-  var $$ = function (s, el) { return [].slice.call((el || document).querySelectorAll(s)); };
+(() => {
+'use strict';
 
-  // ---- theme (Dark LX 263 default; Light LX 512 opt-in) ----
-  function currentTheme() { return root.dataset.theme === 'light' ? 'light' : 'dark'; }
-  function applyTheme(next) {
-    if (next === 'light') root.dataset.theme = 'light';
-    else delete root.dataset.theme;
-    var isDark = currentTheme() === 'dark';
-    var cs = $('meta[name="color-scheme"]');
-    if (cs) cs.content = isDark ? 'dark' : 'light';
-    var tc = $('meta[name="theme-color"]');
-    if (tc) tc.content = isDark ? '#050507' : '#F5F7F9';
-    var btn = $('#theme');
-    if (btn) btn.setAttribute('aria-label', isDark ? 'Switch to Alabaster Day light mode' : 'Switch to Beacon Horizon dark mode');
+const $ = selector => document.querySelector(selector);
+const root = document.documentElement;
+const themeButton = $('#theme');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+function setTheme(name) {
+  // Switch foreground and background together, including in the transition snapshot.
+  root.classList.add('theme-change');
+  root.dataset.theme = name;
+  $('[name=color-scheme]').content = name;
+  $('[name=theme-color]').content = name === 'light' ? '#F5F7F9' : '#050507';
+  themeButton.ariaLabel = themeButton.title = name === 'light' ? 'Use dark theme' : 'Use light theme';
+  root.getBoundingClientRect();
+  root.classList.remove('theme-change');
+}
+themeButton.addEventListener('click', async () => {
+  const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  try {
+    localStorage.setItem('rfs-theme', next);
+    localStorage.setItem('color-scheme', next);
+  } catch {}
+  if (reduced.matches || !document.startViewTransition) return setTheme(next);
+  const rect = themeButton.getBoundingClientRect();
+  const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+  const radius = Math.ceil(Math.hypot(Math.max(x, innerWidth-x), Math.max(y, innerHeight-y)));
+  const transition = document.startViewTransition(() => setTheme(next));
+  try {
+    await transition.ready;
+    root.animate({clipPath: [0,radius].map(r => `circle(${r}px at ${x}px ${y}px)`)},
+      {duration: 440, easing: 'ease-out', pseudoElement: '::view-transition-new(root)'});
+  } catch { /* A second click can supersede the transition. */ }
+});
+window.addEventListener('storage', e => {
+  if (['rfs-theme','color-scheme'].includes(e.key) && ['light','dark'].includes(e.newValue)
+      && root.dataset.theme !== e.newValue) setTheme(e.newValue);
+});
+
+
+const all = selector => [...document.querySelectorAll(selector)];
+function press(group, button) {
+  for (const choice of all(group)) choice.setAttribute('aria-pressed', String(choice === button));
+}
+
+setTheme(root.dataset.theme);
+
+let messageTimeout;
+async function copy(source, label, ending = '') {
+  const message = document.createElement('div');
+  try {
+    await navigator.clipboard.writeText(source.textContent + ending);
+    message.textContent = '[ok] ' + label + ' copied.';
+    message.className = 'rfs-toast is-ok';
+  } catch {
+    const selection = window.getSelection();
+    selection.selectAllChildren(source);
+    message.textContent = '[!] Copy unavailable. Use your browser to copy the selected text.';
+    message.className = 'rfs-toast is-warn';
   }
-  $('#theme').addEventListener('click', function (e) {
-    var next = currentTheme() === 'dark' ? 'light' : 'dark';
-    var flip = function () {
-      applyTheme(next);
-      try {
-        localStorage.setItem('rfs-theme', next);
-        localStorage.setItem('color-scheme', next);
-      } catch (err) {}
-    };
-    if (!document.startViewTransition || still.matches) return flip();
-    var br = $('#theme').getBoundingClientRect();
-    var x = e.clientX || (br.left + br.width / 2);
-    var y = e.clientY || (br.top + br.height / 2);
-    var r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-    var vt = document.startViewTransition(flip);
-    var animated = vt.ready.then(function () {
-      return root.animate(
-        { clipPath: ['circle(0 at ' + x + 'px ' + y + 'px)', 'circle(' + r + 'px at ' + x + 'px ' + y + 'px)'] },
-        { duration: 520, easing: 'cubic-bezier(.2,.7,.2,1)', pseudoElement: '::view-transition-new(root)' }
-      ).finished;
-    });
-    Promise.allSettled([animated, vt.updateCallbackDone, vt.finished]);
-  });
-  window.addEventListener('storage', function (e) {
-    if (e.key === 'rfs-theme' || e.key === 'color-scheme') {
-      applyTheme(e.newValue === 'light' || e.newValue === 'dayshift' ? 'light' : 'dark');
-    }
-  });
-  applyTheme(currentTheme());
+  clearTimeout(messageTimeout);
+  $('#rfs-toast').replaceChildren(message);
+  messageTimeout = setTimeout(() => message.remove(), 4500);
+}
 
-  // ---- semantic toast notification ----
-  var toastRegion = $('#toast-region');
-  var toastSr = $('#toast-sr');
-  function showToast(kind, tag, message) {
-    if (typeof document.ariaNotify === 'function') {
-      try { document.ariaNotify(message); } catch (e) {}
-    } else if (toastSr) {
-      toastSr.textContent = '';
-      toastSr.textContent = message;
-    }
-    if (!toastRegion) return;
-    if (typeof toastRegion.showPopover === 'function') {
-      try { if (!toastRegion.matches(':popover-open')) toastRegion.showPopover(); } catch (e) {}
-    }
-    var item = document.createElement('div');
-    item.className = 'rfs-toast is-' + kind;
-    var msg = document.createElement('span');
-    msg.className = 'rfs-toast-msg';
-    var k = document.createElement('span');
-    k.className = 'k';
-    k.textContent = tag + ' ';
-    msg.appendChild(k);
-    msg.appendChild(document.createTextNode(message));
-    var close = document.createElement('button');
-    close.type = 'button';
-    close.className = 'rfs-toast-close';
-    close.setAttribute('aria-label', 'Dismiss notification');
-    close.textContent = '×';
-    item.appendChild(msg);
-    item.appendChild(close);
-    toastRegion.appendChild(item);
+// These examples are fictional. No GitHub request or file access is needed.
+const samples = [
+  {name:'alpine-map', description:'Draw hiking routes on an offline map.', language:'TypeScript', pushed:'2026-11-01', size:3400, stars:12},
+  {name:'lake-notes', description:'Keep a field journal in Markdown.', language:'PowerShell', pushed:'2026-10-04', size:620, stars:0, private:true},
+  {name:'sunrise', description:'Compare sunrise times across trailheads.', language:'Python', pushed:'2026-11-09', size:8270, stars:6},
+  {name:'trail-index', description:'An earlier edition of the route index.', language:'Rust', pushed:'2025-03-01', size:342, stars:5, archived:true},
+  {name:'weather-feed', description:'Display the forecast at base camp.', language:'Go', pushed:'2026-03-16', size:419, stars:0, fork:true}
+];
+const local = ['alpine-map', 'lake-notes', 'sunrise'];
+const current = {view:'list', order:'pushed', decisions:[], quit:false};
+const info = $('#announcer');
 
-    var remove = function () {
-      if (item.parentNode) item.parentNode.removeChild(item);
-      if (toastRegion.childElementCount === 0 && typeof toastRegion.hidePopover === 'function') {
-        try { toastRegion.hidePopover(); } catch (e) {}
+function el(tag, text, style) {
+  const item = document.createElement(tag);
+  if (text !== undefined) item.textContent = text;
+  if (style) item.className = style;
+  return item;
+}
+function setCommand(script, args, note) {
+  const code = $('#command');
+  code.replaceChildren(el('span', '.\\' + script + '.ps1', 'rfs-tok-fn'));
+  for (const part of args) code.append(' ', el('span', part, part.startsWith('-') ? 'rfs-tok-kw' : 'rfs-tok-str'));
+  $('#command-note').textContent = note;
+}
+$('#copy').addEventListener('click', () => copy($('#command'), 'Command'));
+function scrollable(output, label) {
+  const scroll = output.scrollHeight > output.clientHeight + 1;
+  if (scroll) {
+    output.tabIndex = 0;
+    output.setAttribute('role','region');
+    output.setAttribute('aria-label',label);
+  } else {
+    for (const k of ['role','tabindex','aria-label']) output.removeAttribute(k);
+  }
+}
+for (const output of [$('#list-out'), $('#digest-out')]) {
+  new ResizeObserver(() => scrollable(output, output.id === 'list-out' ? 'List result' : 'Report preview')).observe(output);
+}
+
+function attributes(r) {
+  return {
+    Name:r.name, Description:r.description, Visibility:r.private ? 'private' : 'public',
+    Archived:!!r.archived, Fork:!!r.fork, Template:false, Empty:false, Language:r.language,
+    Pushed:r.pushed, Stars:r.stars, Url:'https://github.com/field-kit/' + r.name
+  };
+}
+function status(row) {
+  return [row.Visibility, row.Archived && 'archived', row.Fork && 'fork'].filter(Boolean).join(', ');
+}
+function tableFor(rows) {
+  const table = el('table');
+  table.setAttribute('aria-label', 'Repository summary');
+  const head = table.createTHead().insertRow();
+  for (const title of ['Repository','Status','Language','Last push']) {
+    const cell = el('th', title);
+    cell.scope = 'col';
+    head.append(cell);
+  }
+  const body = table.createTBody();
+  for (const row of rows) {
+    const tr = body.insertRow(), name = el('th',row.Name);
+    name.scope = 'row';
+    tr.append(name, el('td',status(row)), el('td',row.Language));
+    tr.insertCell().append(el('time',row.Pushed));
+  }
+  return table;
+}
+function previewCode(format, rows) {
+  const block = el('pre'), code = el('code');
+  block.append(code);
+  const add = (text,token) => code.append(el('span', text, token && 'rfs-tok-' + token));
+  if (format === 'JSON') {
+    const parts = JSON.stringify(rows,null,2).split(/("(?:\\.|[^"\\])*"|\btrue\b|\bfalse\b|\b\d+\b)/g);
+    parts.forEach((part,i) => add(part, i % 2 ? (part.startsWith('"') ? (parts[i+1].startsWith(':') ? 'fn' : 'str') : 'num') : ''));
+  } else if (format === 'CSV') {
+    const line = xs => xs.map(x => '"' + (typeof x === 'boolean' ? (x ? 'True' : 'False') : String(x).replaceAll('"','""')) + '"').join(',');
+    add(line(Object.keys(rows[0])),'fn');
+    for (const row of rows) add('\n'+line(Object.values(row)), 'str');
+  } else if (format === 'Markdown') {
+    add('# Repos: current user (' + rows.length + ')\n\n','kw');
+    add('| Repo | Description | Status | Language | Pushed |\n|---|---|---|---|---|','fn');
+    for (const row of rows) add(`\n| [${row.Name}](${row.Url}) | ${row.Description} | ${status(row)} | ${row.Language} | ${row.Pushed} |`);
+  } else {
+    for (const [i,row] of rows.entries()) {
+      if (i) add('\n');
+      for (const [key,val] of Object.entries(row)) {
+        add(key.padEnd(12) + ' ','fn');
+        add((typeof val==='boolean' ? (val ? 'True' : 'False') : val) + '\n');
       }
-    };
-    close.addEventListener('click', remove);
-    setTimeout(function tick() {
-      if (item.contains(document.activeElement)) return setTimeout(tick, 1200);
-      remove();
-    }, 2600);
-  }
-
-  // ---- copy ----
-  function fallbackCopy(text) {
-    try {
-      var ta = document.createElement('textarea');
-      ta.value = text;
-      ta.setAttribute('readonly', '');
-      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
-      document.body.appendChild(ta);
-      ta.select();
-      var ok = document.execCommand('copy');
-      ta.remove();
-      return ok;
-    } catch (err) {
-      return false;
     }
   }
-  $$('[data-copy]').forEach(function (b) {
-    var label = b.textContent;
-    b.addEventListener('click', function () {
-      var done = function (ok) {
-        b.textContent = ok ? '[ok] Copied' : 'Select text';
-        showToast(ok ? 'ok' : 'warn', ok ? '[ok]' : '[!]', ok ? 'Command copied to clipboard.' : 'Copy manually from the code block.');
-        clearTimeout(b._t);
-        b._t = setTimeout(function () { b.textContent = label; }, 1800);
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(b.dataset.copy).then(function () { done(true); }, function () { done(fallbackCopy(b.dataset.copy)); });
-      } else {
-        done(fallbackCopy(b.dataset.copy));
+  return block;
+}
+function showList() {
+  const format = $('#format').value;
+  const exclude = $('#forks').checked;
+  const rows = samples.filter(r => !exclude || !r.fork).map(attributes);
+  const output = $('#list-out');
+  $('#out-name').textContent = {Table:'Sample summary', Object:'Object properties'}[format] || format;
+  $('#count').textContent = rows.length + ' repositories';
+  output.replaceChildren(format==='Table' ? tableFor(rows) : previewCode(format,rows));
+  output.scrollTop = 0;
+  scrollable(output, 'List result');
+  setCommand('Get-RepoList', ['-Format',format,...(exclude ? ['-ExcludeForks'] : [])],
+    format==='Object' ? 'Pass the objects to another PowerShell command to filter or sort the list.' :
+    'This command lists your active GitHub account. Add -OutFile to save the result.');
+  info.textContent = `${format} preview. ${rows.length} sample repositories.`;
+}
+function showDigest() {
+  const source = $('#source').value, brief = $('#summary').checked;
+  const output = $('#digest-out');
+  const args=[];
+  output.replaceChildren(el('h4','Repo digest'));
+  $('#size').textContent = brief ? 'Summary' : 'Full report · Excerpt';
+  if (source !== 'local') {
+    args.push('-GitHub');
+    const repos = samples.filter(r => !r.fork && !r.archived).sort((a,b)=>b.pushed.localeCompare(a.pushed));
+    output.append(el('h5','GitHub repos ('+repos.length+')'));
+    const ul = el('ul');
+    for (const r of repos) {
+      const item = el('li'), title=el('div',undefined,'row-title');
+      title.append(el('b','field-kit/'+r.name),el('span',r.language+' · '+(r.private?'Private':'Public')));
+      item.append(title,el('p',r.description));
+      ul.append(item);
+    }
+    output.append(ul);
+    if (!brief) {
+      output.append(el('h5','field-kit/sunrise'),el('p','Top level · src/, README.md, pyproject.toml'),
+                    el('p','README · Choose a trailhead to see the first light on the ridge.'));
+    }
+  }
+  if (source !== 'github') {
+    args.push('-Local');
+    output.append(el('h5','Local repos ('+local.length+')'));
+    const ul=el('ul');
+    for (const name of local) {
+      const li=el('li');
+      if(brief) li.append(el('span','Project  '),el('code',name));
+      else {
+        const row=el('div',undefined,'row-title');
+        row.append(el('b',name),el('span','Branch · main'));
+        li.append(row,el('p','Path · Projects/'+name), el('p','README · '+samples.find(r=>r.name===name).description));
       }
-    });
-  });
-  if (!R) return;
+      ul.append(li);
+    }
+    output.append(ul);
+  }
+  if (brief) args.push('-SummaryOnly');
+  output.scrollTop = 0;
+  scrollable(output, 'Report preview');
+  setCommand('Get-RepoDigest',args, 'Running this command replaces repos-digest.md in your projects folder. ' +
+    (brief ? 'Names and GitHub descriptions may be private.' : 'Review paths, README text and commit details before sharing.'));
+  info.textContent=$('#size').textContent+' from '+$('#source').selectedOptions[0].textContent+'.';
+}
 
-  // ---- console output ----
-  var run = 0, screen, cur;
-  function wait(ms) { var my = run; return new Promise(function (ok, no) { setTimeout(function () { my === run ? ok() : no('cancelled'); }, still.matches ? 0 : ms); }); }
-  function put(line, into) {
-    var el = into || document.createElement('span');
-    line.forEach(function (seg) {
-      var s = document.createElement('span');
-      if (seg[0] !== 'text') s.className = 'i-' + seg[0];
-      s.textContent = seg[1];
-      el.appendChild(s);
-    });
-    if (!into) { screen.appendChild(el); screen.appendChild(document.createTextNode('\n')); cur = el; }
-    screen.scrollTop = screen.scrollHeight;
-    return el;
+function queue() {
+  return samples.filter(r=>!r.fork && !r.archived).sort((a,b) => current.order === 'size' ?
+    b.size - a.size : a[current.order].localeCompare(b[current.order]));
+}
+function showReview() {
+  const choices = current.decisions;
+  const list = queue(), r = list[choices.length];
+  const done = !r || current.quit;
+  const output = $('#repo');
+  const log = $('#review-log ol');
+  const size = kb => kb < 1024 ? kb+' KB' : (kb/1024).toFixed(1)+' MB';
+  $('#position').textContent = done ? choices.length+' of '+list.length+' reviewed' : 'Repo '+(choices.length+1)+' of '+list.length;
+  $('#restart').disabled = !choices.length && !current.quit;
+  $('#decisions').hidden = $('#review-keys').hidden = done;
+  if (done) {
+    output.replaceChildren(el('h4',current.quit ? 'Review stopped' : 'Review complete'),
+      el('p','No repositories changed. Start over to practice again.'));
+  } else {
+    const meta = el('div',undefined,'repo-meta');
+    meta.append(el('span',r.private?'Private':'Public'),el('span',size(r.size)),el('span','Last push · '+r.pushed));
+    output.replaceChildren(el('h4','field-kit/'+r.name),meta,el('p',r.description));
   }
-  function caret(on) { var c = $('.caret', screen); if (c) c.remove(); if (on && cur) cur.appendChild(Object.assign(document.createElement('span'), { className: 'caret' })); }
-  function typed(cmd) {
-    var el = put([['ember', 'PS> ']]), t = document.createElement('span');
-    el.appendChild(t);
-    var i = 0, step = function () { if (i >= cmd.length) return Promise.resolve(); t.textContent += cmd[i++]; return wait(28).then(step); };
-    return still.matches ? (t.textContent = cmd, Promise.resolve()) : step();
-  }
-  function lines(list, ms) { return list.reduce(function (p, l) { return p.then(function () { put(l); return wait(ms); }); }, Promise.resolve()); }
-  function play(name) {
-    if (name !== 'review' && !R[name]) return;
-    run++; screen = $('#run-' + name + ' .screen'); screen.textContent = ''; cur = null;
-    if (name === 'review') return review();
-    var cmds = R[name];
-    return cmds.reduce(function (p, c, n) {
-      return p.then(function () { return wait(n ? 500 : 250); }).then(function () { return typed(c.cmd); }).then(function () { return wait(450); })
-        .then(function () { return lines(c.lines, /\d+\/\d+\]/.test(JSON.stringify(c.lines)) ? 110 : 14); })
-        .then(function () { put([]); });
-    }, Promise.resolve()).catch(function () {});
-  }
+  $('#review-log').hidden = !choices.length && !current.quit;
+  log.replaceChildren();
+  const addLine=(name,action)=>{
+    const row=el('li');
+    row.append(el('span',name),el('strong',action));
+    log.append(row);
+  };
+  for (const c of choices) addLine(c.name,c.label);
+  if (current.quit && r) addLine(r.name,'Stopped here');
+  const last=log.lastElementChild;
+  info.textContent=(last ? last.lastChild.textContent+'. ' : '') + $('#position').textContent+'. '+output.firstChild.textContent;
+  setCommand('Invoke-RepoReview',['-SortBy', current.order, '-WhatIf'],
+    'This command previews your repositories and writes a local log. Keep -WhatIf to prevent changes on GitHub.');
+}
+const dialog=$('#dialog');
+const answer=$('#confirm-name');
+let result;
+function promptFor(kind, title, copyText, done, pendingName) {
+  result={kind, done, pendingName};
+  $('#dialog-title').textContent=title;
+  $('#dialog-copy').textContent=copyText;
+  const details=kind==='details';
+  dialog.classList.toggle('is-destructive',!details);
+  $('#cancel').textContent=details ? 'Close' : 'Cancel';
+  $('#confirm').hidden=details;
+  $('#confirm').textContent=kind==='delete' ? 'Preview deletion' : 'Start over';
+  $('#confirm').disabled=!!pendingName;
+  $('#name-field').hidden=!pendingName;
+  answer.value='';
+  $('#match').textContent='';
+  dialog.showModal();
+  $('#cancel').focus({preventScroll:true});
+}
+$('#cancel').addEventListener('click',()=>dialog.close());
+answer.addEventListener('input',()=>{
+  const match=answer.value===result.pendingName;
+  $('#confirm').disabled=!match;
+  $('#match').textContent=match ? '[ok] Exact match' : answer.value ? '[!] Use the exact name, including capitalization.' : '';
+  $('#match').classList.toggle('ok',match);
+});
+$('#dialog form').addEventListener('submit',event=>{
+  event.preventDefault();
+  if (!result.done || (result.pendingName && answer.value!==result.pendingName)) return;
+  dialog.close();
+  result.done();
+});
+function reset(order) {
+  current.order=order;
+  $('#sort').value=order;
+  current.decisions=[];
+  current.quit=false;
+  showReview();
+}
+$('#sort').addEventListener('change',event=>{
+  const value=event.target.value;
+  if (!current.decisions.length && !current.quit) return reset(value);
+  $('#sort').value=current.order;
+  promptFor('reset','Change review order?', 'Starting a new sample review clears the current practice log.',()=>reset(value));
+});
+$('#restart').addEventListener('click',()=>promptFor('reset','Start over?',
+  'This clears your practice log in this tab. Your GitHub account stays unchanged.',()=>{
+    reset(current.order);
+    $('#review-live').focus({preventScroll:true});
+  }));
+function decide(key) {
+  const r=queue()[current.decisions.length];
+  if (!r || current.quit || dialog.open) return;
+  const commit=label=>{
+    if (label) current.decisions.push({name:r.name,label});
+    else current.quit=true;
+    showReview();
+    if ($('#decisions').hidden) $('#review-live').focus({preventScroll:true});
+  };
+  if(key==='k') commit('Kept');
+  if(key==='q') commit();
+  if(key==='a') commit('Would archive');
+  if(key==='d') promptFor('delete','Preview deletion?',
+    'Type '+r.name+' exactly to record a simulated deletion. No repository will be changed.',()=>commit('Would delete'),r.name);
+  if(key==='o') promptFor('details','field-kit/'+r.name,
+    [r.description,r.language+' · '+r.stars+' stars.','In PowerShell, O opens the repository in your browser.'].join(' '));
+}
+for(const b of all('[data-key]')) b.addEventListener('click',()=>decide(b.dataset.key));
+$('#review-live').addEventListener('keydown',event=>{
+  if (event.metaKey||event.altKey||event.ctrlKey||event.repeat) return;
+  const key=event.key.toLowerCase();
+  if (!['k','o','q','a','d'].includes(key)) return;
+  event.preventDefault();
+  decide(key);
+});
 
-  // ---- the review replay ----
-  var V = R.review, st = {}, keyBtns = $$('.keys button'), form = $('.confirm'), input = $('#confirm-name');
-  function block(i) { V.blocks[i].lines.forEach(function (l) { put(l); }); put(V.prompt); caret(true); }
-  function echo(s) { caret(false); put([['text', s]], cur); }
-  function setMode(m) {
-    st.mode = m;
-    keyBtns.forEach(function (b) { b.setAttribute('aria-disabled', m !== 'key'); });
-    form.hidden = m !== 'confirm';
-    if (m === 'confirm') { input.value = ''; input.focus(); }
+function view(name) {
+  current.view=name;
+  press('[data-view]',$('#tab-'+name));
+  for (const panel of all('.demo')) panel.hidden = panel.id!=='run-'+name;
+  ({list:showList,digest:showDigest,review:showReview})[name]();
+}
+for(const b of all('[data-view]')) b.addEventListener('click',()=>view(b.dataset.view));
+for(const option of all('#format,#forks')) option.addEventListener('change',showList);
+for(const option of all('#source,#summary')) option.addEventListener('change',showDigest);
+function linkedView(){
+  const match=location.hash.match(/^#(?:tab|run)-(list|digest|review)$/);
+  if (match) {
+    view(match[1]);
+    $('#scripts').scrollIntoView({block:'start'});
   }
-  function next() {
-    put([]); st.i++;
-    if (st.i < V.blocks.length) return block(st.i);
-    put([['mute', V.rule]]); put([['text', V.done.replace('{kept}', st.kept)]]); put([['mute', V.log]]); setMode('done');
-  }
-  function press(k, auto) {
-    if (st.mode !== 'key' && !auto) return;
-    var b = V.blocks[st.i];
-    echo(k);
-    if (k === 'k') { st.kept++; next(); }
-    else if (k === 'a') { put([['text', V.whatifArchive.replace('{repo}', b.repo)]]); next(); }
-    else if (k === 'o') { window.open(b.url, '_blank', 'noopener'); put(V.prompt); caret(true); }
-    else if (k === 'd') { put([['amber', V.confirm.replace('{name}', b.repo.split('/')[1])]]); setMode('confirm'); }
-    else if (k === 'q') {
-      put([]); put([['text', V.stopped.replace('{kept}', st.kept).replace('{remaining}', V.blocks.length - st.i)]]); put([['mute', V.log]]); setMode('done');
-    } else { put([['mute', V.invalid]]); put(V.prompt); caret(true); }
-  }
-  function flash(k) { var b = $('.keys [data-key="' + k + '"]'); b.classList.add('hit'); return wait(220).then(function () { b.classList.remove('hit'); press(k, true); }); }
-  function review(auto) {
-    st = { i: 0, kept: 0 }; setMode('busy');
-    return wait(250).then(function () { return typed(V.cmd); }).then(function () { return wait(400); })
-      .then(function () { return lines(V.head, 60); }).then(function () { block(0); })
-      .then(function () { if (!auto) return; return wait(1100).then(function () { return flash('k'); }).then(function () { return wait(1100); }).then(function () { return flash('a'); }); })
-      .then(function () { setMode('key'); }).catch(function () {});
-  }
-  keyBtns.forEach(function (b) { b.addEventListener('click', function () { press(b.dataset.key); }); });
-  $('#run-review .screen').addEventListener('keydown', function (e) {
-    if (/^[a-z]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && st.mode === 'key') { e.preventDefault(); press(e.key.toLowerCase()); }
-  });
-  form.addEventListener('submit', function (e) {
-    e.preventDefault();
-    var b = V.blocks[st.i], name = b.repo.split('/')[1], got = input.value.trim();
-    echo(got); setMode('key');
-    if (got === name) { put([['text', V.whatifDelete.replace('{repo}', b.repo)]]); next(); }
-    else { put([['mute', V.mismatch]]); put(V.prompt); caret(true); }
-    screen.focus();
-  });
-
-  // ---- the index: rows are tabs ----
-  var tabs = $$('.index [role="tab"]'), one = $('#one'), oneCopy = $('#one-copy');
-  function select(tab, go) {
-    tabs.forEach(function (t) { var on = t === tab; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; });
-    $$('.panel').forEach(function (p) { p.classList.toggle('on', p.id === tab.getAttribute('aria-controls')); });
-    var file = tab.querySelector('.nm').textContent.replace(/\s/g, '');
-    var line = 'iwr https://raw.githubusercontent.com/Real-Fruit-Snacks/powershell-toolbox/main/' + file + ' -OutFile ' + file;
-    one.textContent = line; oneCopy.dataset.copy = line;
-    if (go) play(tab.dataset.run);
-  }
-  tabs.forEach(function (t, i) {
-    t.addEventListener('click', function () { select(t, true); });
-    t.addEventListener('keydown', function (e) {
-      var to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
-      if (to === undefined) return;
-      e.preventDefault(); to = (to + tabs.length) % tabs.length; tabs[to].focus(); select(tabs[to], true);
-    });
-  });
-  $('#replay').addEventListener('click', function () {
-    var t = $('.index [aria-selected="true"]');
-    if (t.dataset.run !== 'review') return play(t.dataset.run);
-    run++; screen = $('#run-review .screen'); screen.textContent = ''; review(true);
-  });
-
-  select($('#tab-review'), false);
-  run++; screen = $('#run-review .screen'); screen.textContent = '';
-  review(true);
+}
+root.classList.add('ready');
+view('list');
+linkedView();
+window.addEventListener('hashchange',linkedView);
 })();
