@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="976" height="448" viewBox="-224 0 976 448">
-<title>A steel toolbox on a slate ledge above the lake at sunset</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="976" height="448" viewBox="-224 0 976 448" role="img" aria-labelledby="case-title">
+<title id="case-title">A steel toolbox on a slate ledge above the lake at sunset</title>
 <defs>
   <linearGradient id="pt-slate" x1=".05" x2=".93" y1="1" y2=".72">
     <stop stop-color="#060f20"/><stop offset=".32" stop-color="#173754"/>
@@ -54,10 +54,11 @@
     <path fill="#b0ccdf" d="M0 15H31V16H0Z"/>
   </g>
 </defs>
+<g transform="translate(12 -4) scale(.965)">
 <!-- The warm edge of the ledge continues the sunlight on the water. -->
-<path fill="#050e1d" d="M-224 426L-121 389 23 400 96 371 286 353 387 360 451 348 552 366 615 347 752 372V448H-224Z"/>
-<path fill="url(#pt-slate)" d="M-224 426L-121 389 23 400 96 371 286 353 387 360 451 348 552 366 615 347 752 372V397L624 390 439 408 358 412 317 431 203 423 120 434-91 417Z"/>
-<path fill="#101f34" d="M-10 448L77 420 203 423 317 431 357 413 489 403 410 418 385 433 524 429 639 415 752 410V448Z"/>
+<path fill="#050e1d" d="M-248 426L-121 389 23 400 96 371 286 353 387 360 451 348 552 366 615 347 772 372V470H-248Z"/>
+<path fill="url(#pt-slate)" d="M-248 426L-121 389 23 400 96 371 286 353 387 360 451 348 552 366 615 347 772 372V397L624 390 439 408 358 412 317 431 203 423 120 434-91 417Z"/>
+<path fill="#101f34" d="M-10 471L77 420 203 423 317 431 357 413 489 403 410 418 385 433 524 429 639 415 772 410V470Z"/>
 <path fill="#263c54" d="M61 444L169 434 203 423 287 431 202 429 180 437ZM402 426L442 409 596 390 478 413Z"/>
 <path fill="#ffd089" d="M31 398L96 371 240 357 109 372 97 375ZM406 358L451 348 527 363 452 351Z"/>
 <path fill="#8ea9bc" d="M26 412L70 397 91 397 68 400ZM464 391L494 384 544 385 498 387ZM361 425L396 415 375 424Z"/>
@@ -98,8 +99,9 @@
     <path fill="#080f1c" d="M10 0H83L95 10V66L84 77H11L0 66V11Z"/>
     <path fill="#24608b" d="M11 5H83L89 12V65L82 72H12L6 65V12Z"/>
     <path fill="#0b1929" d="M11 5H83L89 12V63L82 69H12L6 63V12Z"/>
-    <path fill="#ff8a42" d="M18 17H30L55 37 30 57H18V50L35 37 18 24Z"/>
-    <path fill="#eff7ff" d="M53 46H78V57H53Z"/>
+    <path fill="#F06E2B" d="M20 16H27L53 37 27 58H20V49L35 37 20 25Z"/>
+    <path fill="#FF9254" d="M20 16H27L53 37H35L20 25Z"/>
+    <path fill="#eff7ff" d="M54 47H78V58H54Z"/>
   </g>
 </g>
 <!-- Sunlit lid and raised ribs. -->
@@ -110,6 +112,8 @@
 <path fill="#263952" d="M117 250L176 229 200 231 143 253ZM310 270L371 248 394 250 332 273Z"/>
 <path fill="#91b3c7" d="M117 248L176 227 200 229 142 251ZM310 268L371 246 394 248 332 271Z"/>
 <path fill="#243a4c" d="M151 258L191 243 361 260 326 272Z" opacity=".7"/>
+<path fill="#FCF8DE" d="M180 216 264 225 185 220 154 229Z"/>
+<path fill="#FBC180" d="M341 274L435 244 428 248 350 275Z"/>
 <!-- Handle. -->
 <path fill="#0c1622" d="M161 245L188 236 215 239 190 248ZM299 259L326 250 356 253 328 262Z"/>
 <path fill="url(#pt-rim)" d="M183 239V195L203 178 319 190 339 208V253L326 258 308 245V215L211 205V239L194 245Z"/>
@@ -123,4 +127,8 @@
 <path fill="#0a1521" d="M221 188L225 188V202H221ZM232 189L236 189V203H232ZM243 190L247 190V204H243ZM254 191L258 191V205H254ZM265 192L269 192V206H265ZM276 193L280 193V207H276Z"/>
 <path fill="#2d4e69" d="M170 234L197 237V246L170 243ZM303 248L330 251V260L303 257Z"/>
 <path fill="#b1cddb" d="M170 234L197 237V239L170 236ZM303 248L330 251V253L303 250Z"/>
+</g>
+<path fill="#132A40" d="M-224 448V418L-88 404 48 412 86 424 212 433 284 448ZM333 448 424 410 527 421 619 402 752 401V448Z"/>
+<path fill="#0A1525" d="M-224 448 1 415 157 438 212 431 273 448ZM388 448 431 416 549 419 487 428Z"/>
+<path fill="#3D5170" d="M359 438 423 410 464 414 421 414ZM524 422 617 401 645 402 588 408Z"/>
 </svg>
