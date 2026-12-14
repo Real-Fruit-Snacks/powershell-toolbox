@@ -11,10 +11,11 @@
   <rect x=".625" y=".625" width="62.75" height="62.75" rx="13.375" fill="none" stroke="#374653" stroke-width="1.25" />
   <g id="app-sym-toolbox">
     <path fill="#74B8E8" d="M20 23V15L25 10H39L44 15V23H38V16H26V23Z"/>
-    <path fill="#F5F7F9" d="M10 25L15 20H49L54 25V48L50 52H14L10 48Z"/>
-    <path fill="#174060" d="M15 26H49V46H15Z"/>
-    <path fill="#08121F" d="M15 26H49V42H15Z"/>
-    <path fill="#FF9254" d="M19 28H24L34 36L24 44H19V41L25 36L19 31Z"/>
-    <path fill="#F5F7F9" d="M33 39H45V44H33Z"/>
+    <path fill="#245D85" d="M20 18L25 13H39L44 18V22H38V16H26V22H20Z"/>
+    <path fill="#F5F7F9" d="M10 25L15 20H49L54 25V49L49 54H15L10 49Z"/>
+    <path fill="#081420" d="M15 26H49V48H15Z"/>
+    <path fill="#F06E2B" d="M19 29H24L34 37 24 45H19V42L25 37 19 32Z"/>
+    <path fill="#FF9254" d="M19 29H24L34 37H25L19 32Z"/>
+    <path fill="#F5F7F9" d="M34 39H45V44H34Z"/>
   </g>
 </svg>
