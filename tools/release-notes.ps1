@@ -6,14 +6,13 @@ Prints the release notes for a version, from its section in CHANGELOG.md.
 The notes are the summary paragraph at the top of the version's section, then "Full list in
 CHANGELOG.md.", the way the earlier releases have them. Throws if the newest section in
 CHANGELOG.md isn't "## v<Version> - <date>" (with an em dash), or has no summary paragraph
-before its first ### heading. .github/workflows/release.yml runs it on the tag, before
-building anything and again to publish.
+before its first ### heading. The release workflow checks the summary before building a candidate.
 
 .PARAMETER Version
-The version without the v, such as 1.1.0.
+The version without the v, such as 1.2.0.
 
 .EXAMPLE
-pwsh ./tools/release-notes.ps1 -Version 1.1.0
+pwsh ./tools/release-notes.ps1 -Version 1.2.0
 #>
 #requires -Version 5.1
 [CmdletBinding()]

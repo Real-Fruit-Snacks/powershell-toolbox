@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="976" height="448" viewBox="-224 0 976 448">
+<title>A steel toolbox on a slate ledge above the lake at sunset</title>
+<defs>
+  <linearGradient id="pt-slate" x1=".05" x2=".93" y1="1" y2=".72">
+    <stop stop-color="#060f20"/><stop offset=".32" stop-color="#173754"/>
+    <stop offset=".55" stop-color="#ab7662"/><stop offset=".73" stop-color="#26405a"/><stop offset="1" stop-color="#081629"/>
+  </linearGradient>
+  <linearGradient id="pt-top" x2=".32" y2="1">
+    <stop stop-color="#ffd08b"/><stop offset=".12" stop-color="#c87449"/>
+    <stop offset=".33" stop-color="#57728a"/><stop offset=".86" stop-color="#204665"/><stop offset="1" stop-color="#4982a9"/>
+  </linearGradient>
+  <linearGradient id="pt-edge" x2="1" y2=".1">
+    <stop stop-color="#42729a"/><stop offset=".12" stop-color="#b5dcf6"/>
+    <stop offset=".52" stop-color="#4a83b0"/><stop offset=".86" stop-color="#9ac6e3"/><stop offset="1" stop-color="#ffce92"/>
+  </linearGradient>
+  <linearGradient id="pt-face" x1="0" x2=".86" y1=".25" y2=".6">
+    <stop stop-color="#122b42"/><stop offset=".15" stop-color="#1f496c"/>
+    <stop offset=".51" stop-color="#20547a"/><stop offset=".9" stop-color="#173e60"/><stop offset="1" stop-color="#122d48"/>
+  </linearGradient>
+  <linearGradient id="pt-front" x1=".25" y1="0" x2=".25" y2="1">
+    <stop stop-color="#284f70"/><stop offset=".34" stop-color="#133350"/><stop offset=".96" stop-color="#0d2138"/><stop offset="1" stop-color="#173657"/>
+  </linearGradient>
+  <linearGradient id="pt-cap" x1=".2" y1="0" x2=".2" y2="1">
+    <stop stop-color="#73afda"/><stop offset=".38" stop-color="#407aa7"/><stop offset=".54" stop-color="#285d86"/>
+    <stop offset="1" stop-color="#193b5a"/>
+  </linearGradient>
+  <linearGradient id="pt-side" x2=".86" y2=".05">
+    <stop stop-color="#081725"/><stop offset=".4" stop-color="#112336"/><stop offset=".86" stop-color="#1d3245"/>
+    <stop offset="1" stop-color="#3f4146"/>
+  </linearGradient>
+  <linearGradient id="pt-rim" x1=".32" x2=".7" y1="1" y2="0">
+    <stop stop-color="#27374d"/><stop offset=".62" stop-color="#90462d"/><stop offset="1" stop-color="#fb9b55"/>
+  </linearGradient>
+  <linearGradient id="pt-grip" x2=".85" y2="0">
+    <stop stop-color="#0b1727"/><stop offset=".25" stop-color="#263e53"/><stop offset=".5" stop-color="#101f31"/>
+    <stop offset="1" stop-color="#0a1424"/>
+  </linearGradient>
+  <linearGradient id="pt-latch" x1="0" x2="0" y1="0" y2="1">
+    <stop stop-color="#ffbb68"/><stop offset=".26" stop-color="#ff9349"/>
+    <stop offset=".3" stop-color="#dd5420"/><stop offset=".4" stop-color="#f4813c"/>
+    <stop offset=".88" stop-color="#ed6328"/><stop offset="1" stop-color="#8e3318"/>
+  </linearGradient>
+  <g id="pt-buckle">
+    <path fill="#070f1a" d="M0 0H32L34 4V54L28 60H3L-2 56V6Z"/>
+    <path fill="#3c5c76" d="M-2 54L2 58H28L34 52V55L28 61H2L-2 57Z"/>
+    <path fill="#24394c" d="M2 4H29V52H2Z"/>
+    <path fill="#0b1927" d="M4 10H27V50H4Z"/>
+    <path fill="url(#pt-latch)" d="M2 6L5 2H26L29 6V20L27 26V40L23 44H8L4 40V26L2 20Z"/>
+    <path fill="#ffcf89" d="M2 6L5 2H26L29 6L25 4H6Z"/>
+    <path fill="#933117" d="M8 28H23V33H8Z"/>
+    <path fill="#ffb468" d="M8 33H23V35H8Z"/>
+    <path fill="#557899" d="M4 47H27V50H4Z"/>
+    <path fill="#0b1424" d="M-1 15H32V19H-1Z"/>
+    <path fill="#b0ccdf" d="M0 15H31V16H0Z"/>
+  </g>
+</defs>
+<!-- The warm edge of the ledge continues the sunlight on the water. -->
+<path fill="#050e1d" d="M-224 426L-121 389 23 400 96 371 286 353 387 360 451 348 552 366 615 347 752 372V448H-224Z"/>
+<path fill="url(#pt-slate)" d="M-224 426L-121 389 23 400 96 371 286 353 387 360 451 348 552 366 615 347 752 372V397L624 390 439 408 358 412 317 431 203 423 120 434-91 417Z"/>
+<path fill="#101f34" d="M-10 448L77 420 203 423 317 431 357 413 489 403 410 418 385 433 524 429 639 415 752 410V448Z"/>
+<path fill="#263c54" d="M61 444L169 434 203 423 287 431 202 429 180 437ZM402 426L442 409 596 390 478 413Z"/>
+<path fill="#ffd089" d="M31 398L96 371 240 357 109 372 97 375ZM406 358L451 348 527 363 452 351Z"/>
+<path fill="#8ea9bc" d="M26 412L70 397 91 397 68 400ZM464 391L494 384 544 385 498 387ZM361 425L396 415 375 424Z"/>
+<path fill="#091220" opacity=".83" d="M-52 407L138 362 417 354 498 378 334 416 133 404Z"/>
+<path fill="#020815" d="M54 387L176 354 399 350 442 375 330 408 132 392Z"/>
+<!-- Case and molded end pieces. -->
+<path fill="#08111e" d="M93 252L184 218 433 243 441 250V365L434 375 346 406 99 382 87 372V260Z"/>
+<path fill="url(#pt-side)" d="M347 280L437 248V367L431 373 347 401Z"/>
+<path fill="url(#pt-rim)" d="M428 251L438 247V365L433 372 427 373Z"/>
+<path fill="#101d2b" d="M355 314L425 289V358L358 381 355 375Z"/>
+<path fill="#263e53" d="M359 318L420 296V302L359 324ZM359 330L420 308V312L359 334ZM359 341L420 319V323L359 345Z"/>
+<path fill="#091321" d="M345 294L438 259 439 270 346 306ZM345 379L439 346 439 355 346 389Z"/>
+<path fill="#47627b" d="M355 367L420 344V348L355 371Z"/>
+<path fill="#ff9753" d="M438 250L441 249V366L438 370Z"/>
+<g transform="matrix(1 .1 0 1 88 253)">
+  <path fill="url(#pt-face)" d="M0 1H259V143L254 149H10L0 139Z"/>
+  <path fill="url(#pt-front)" d="M14 55H244V126L236 133H21L14 126Z"/>
+  <path fill="#080f20" d="M0 42H259V53H0Z"/>
+  <path fill="#608eb1" d="M0 52H259V54H0Z"/>
+  <path fill="#070f1c" d="M0 129H258V143L253 149H11L0 139Z"/>
+  <path fill="#224461" d="M2 128H256V134H10Z"/>
+  <path fill="url(#pt-edge)" d="M13 127H245V129H13Z"/>
+  <path fill="#0a192c" d="M18 79H241V119H18Z"/>
+  <path fill="#1c405f" d="M19 82H240V117H19Z"/>
+  <path fill="#335e81" d="M15 117H244V119H15Z"/>
+  <path fill="url(#pt-cap)" d="M1 2H257V39H1Z"/>
+  <path fill="url(#pt-edge)" d="M3 2H257V5H3Z"/>
+  <path fill="#3a6486" d="M0 37H258V40H0Z"/>
+  <path fill="#102138" d="M0 4H13V143L0 137ZM244 3H259V142L253 147H243Z"/>
+  <path fill="#5b89a6" d="M2 5H5V126H2ZM243 4H246V127H243Z"/>
+  <path fill="#06101c" d="M6 112L32 112 44 131H214L226 112H253V143H6Z"/>
+  <path fill="#335571" d="M8 113H29L39 130H30ZM249 113H227L217 130H231Z"/>
+  <path fill="#24425d" d="M46 134H213V137H46Z"/>
+  <use href="#pt-buckle" x="33" y="24"/>
+  <use href="#pt-buckle" x="195" y="24"/>
+  <g transform="translate(82 42)">
+    <path fill="#446984" d="M11 0H83L95 10V70L84 81H11L0 70V11Z"/>
+    <path fill="#080f1c" d="M10 0H83L95 10V66L84 77H11L0 66V11Z"/>
+    <path fill="#24608b" d="M11 5H83L89 12V65L82 72H12L6 65V12Z"/>
+    <path fill="#0b1929" d="M11 5H83L89 12V63L82 69H12L6 63V12Z"/>
+    <path fill="#ff8a42" d="M18 17H30L55 37 30 57H18V50L35 37 18 24Z"/>
+    <path fill="#eff7ff" d="M53 46H78V57H53Z"/>
+  </g>
+</g>
+<!-- Sunlit lid and raised ribs. -->
+<path fill="url(#pt-top)" d="M88 255L93 247 182 217 433 242 441 249 347 281Z"/>
+<path fill="#ffcd8a" d="M95 247L182 216 433 241 441 249 432 245 183 220Z"/>
+<path fill="url(#pt-edge)" d="M89 252L347 278V281L88 255Z"/>
+<path fill="#cb824a" d="M347 278L441 246V250L347 282Z"/>
+<path fill="#263952" d="M117 250L176 229 200 231 143 253ZM310 270L371 248 394 250 332 273Z"/>
+<path fill="#91b3c7" d="M117 248L176 227 200 229 142 251ZM310 268L371 246 394 248 332 271Z"/>
+<path fill="#243a4c" d="M151 258L191 243 361 260 326 272Z" opacity=".7"/>
+<!-- Handle. -->
+<path fill="#0c1622" d="M161 245L188 236 215 239 190 248ZM299 259L326 250 356 253 328 262Z"/>
+<path fill="url(#pt-rim)" d="M183 239V195L203 178 319 190 339 208V253L326 258 308 245V215L211 205V239L194 245Z"/>
+<path fill="url(#pt-grip)" d="M175 244V202L194 183 309 195 327 213V259L307 257V222L298 213 202 204 195 211V246Z"/>
+<path fill="#f8a557" d="M175 202L183 193 203 177 319 189 339 207 327 213 310 196 194 185Z"/>
+<path fill="#497498" d="M176 200L193 183 310 195 326 211 309 199 193 187 180 201V242L176 244Z"/>
+<path fill="#ffe4ad" d="M203 177L319 189 333 201 318 192 200 180Z"/>
+<path fill="#070f1c" d="M211 185L218 180 299 188 293 194V214L211 206Z"/>
+<path fill="#222e3b" d="M211 185L291 193V210L211 202Z"/>
+<path fill="#53728a" d="M211 185L291 193V196L211 188Z"/>
+<path fill="#0a1521" d="M221 188L225 188V202H221ZM232 189L236 189V203H232ZM243 190L247 190V204H243ZM254 191L258 191V205H254ZM265 192L269 192V206H265ZM276 193L280 193V207H276Z"/>
+<path fill="#2d4e69" d="M170 234L197 237V246L170 243ZM303 248L330 251V260L303 257Z"/>
+<path fill="#b1cddb" d="M170 234L197 237V239L170 236ZM303 248L330 251V253L303 250Z"/>
+</svg>

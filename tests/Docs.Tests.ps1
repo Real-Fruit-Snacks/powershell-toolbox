@@ -8,7 +8,7 @@ BeforeAll {
     . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
     $page = [IO.File]::ReadAllText((Join-Path $RepoRoot 'docs/index.html'))
     $readme = [IO.File]::ReadAllText((Join-Path $RepoRoot 'README.md'))
-    $notListed = @([System.Management.Automation.PSCmdlet]::CommonParameters) + @([System.Management.Automation.PSCmdlet]::OptionalCommonParameters | Where-Object { $_ -ne 'WhatIf' })
+    $notListed = @('Help', 'Version') + @([System.Management.Automation.PSCmdlet]::CommonParameters) + @([System.Management.Automation.PSCmdlet]::OptionalCommonParameters | Where-Object { $_ -ne 'WhatIf' })
 }
 
 Describe 'The README and the project page' {
@@ -35,12 +35,20 @@ Describe 'The README and the project page' {
 
     It 'the page index shows the .SYNOPSIS of <Name>' -ForEach $scripts {
         $m = [regex]::Match($page, "<!-- run:syn-$Name -->(.*?)<!-- /run:syn-$Name -->")
-        $m.Success | Should -BeTrue -Because "docs/index.html needs a row for $Name (and docs/art/make-art.py lists it in SCRIPTS)"
+        $m.Success | Should -BeTrue -Because "docs/index.html needs a row for $Name"
         [System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value) | Should -BeExactly ((Get-Help $Path).Synopsis.Trim())
     }
 
     It 'the README index lists <Name>' -ForEach $scripts {
         $readme | Should -Match ([regex]::Escape("| [``$Name.ps1``]($Name.ps1) | $((Get-Help $Path).Synopsis.Trim()) |"))
+    }
+
+    It 'each script offers the shared help and version switches' -ForEach $scripts {
+        $params = (Get-Command $Path).Parameters
+        foreach ($switch in 'Help', 'Version') {
+            $params[$switch].ParameterType | Should -Be ([switch])
+            $page | Should -Match ('-' + $switch + '\b')
+        }
     }
 
     It 'the page reference for <Name> lists exactly its parameters' -ForEach $scripts {

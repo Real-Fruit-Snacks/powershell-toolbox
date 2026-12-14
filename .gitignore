@@ -8,3 +8,10 @@
 
 # Release downloads, from tools/build-dev-kit.ps1
 /dist/
+
+# Local instructions and working files
+AGENTS.md
+AGENTS.override.md
+.codex/
+__pycache__/
+*.pyc

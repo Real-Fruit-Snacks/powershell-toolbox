@@ -8,6 +8,14 @@ function Enter-StubGh {
     param([Parameter(Mandatory)] [string] $LogPath, [string] $ProjectsDir = (Join-Path $TestDrive 'Projects'))
     $script:SavedPath = $env:PATH
     $env:PATH = (Join-Path $PSScriptRoot 'stub') + [IO.Path]::PathSeparator + $env:PATH
+    if ((Get-Command gh -ErrorAction Stop).Source -ne (Join-Path (Join-Path $PSScriptRoot 'stub') 'gh.ps1')) {
+        $env:PATH = $script:SavedPath
+        throw 'Tests require the local GitHub CLI substitute.'
+    }
+    $script:SavedStubEnv = @{}
+    foreach ($name in $StubVars) {
+        $script:SavedStubEnv[$name] = [Environment]::GetEnvironmentVariable($name)
+    }
     foreach ($name in $StubVars) { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
     $env:RFS_TEST_FIXTURES = Join-Path $PSScriptRoot 'fixtures'
     $env:RFS_TEST_GH_LOG = $LogPath
@@ -17,7 +25,9 @@ function Enter-StubGh {
 
 function Exit-StubGh {
     $env:PATH = $script:SavedPath
-    foreach ($name in $StubVars) { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
+    foreach ($name in $StubVars) {
+        [Environment]::SetEnvironmentVariable($name, $script:SavedStubEnv[$name])
+    }
 }
 
 function Get-GhCalls {

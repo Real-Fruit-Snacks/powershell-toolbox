@@ -1,23 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="powershell-toolbox">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="PowerShell Toolbox">
   <defs>
-    <linearGradient id="cyc-h" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#133954"/>
-      <stop offset="44%" stop-color="#1F547A"/>
-      <stop offset="76%" stop-color="#CC5016"/>
-      <stop offset="100%" stop-color="#F06E2B"/>
+    <linearGradient id="app-ico-cyc-rise" x2="0%" y2="100%">
+      <stop offset="0" stop-color="#050507" />
+      <stop offset=".52" stop-color="#050507" />
+      <stop offset="1" stop-color="#245D85" stop-opacity=".24" />
     </linearGradient>
-    <linearGradient id="cyc-f" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
-      <stop offset="42%" stop-color="#FFFFFF" stop-opacity="0.07"/>
-      <stop offset="76%" stop-color="#FFFFFF" stop-opacity="0.54"/>
-      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.96"/>
-    </linearGradient>
-    <mask id="cyc-m" maskContentUnits="objectBoundingBox">
-      <rect width="1" height="1" fill="url(#cyc-f)"/>
-    </mask>
   </defs>
-  <rect width="64" height="64" rx="14" fill="#050507"/>
-  <rect width="64" height="64" rx="14" fill="url(#cyc-h)" opacity="0.78" mask="url(#cyc-m)"/>
-  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.25"/>
-  <g fill="none" stroke-linecap="square" stroke-linejoin="miter"><path stroke="#F4F5F8" stroke-width="3.8" d="M23 18.5V12H41V18.5"/><rect x="10.5" y="18.5" width="43" height="33" rx="2.5" stroke="#F4F5F8" stroke-width="3.8"/><path stroke="#74B8E8" stroke-width="4.4" d="M19 27.5L29 35L19 42.5"/><path stroke="#F06E2B" stroke-width="4.6" d="M33.5 42.5H45.5"/></g>
+  <rect width="64" height="64" rx="14" fill="#050507" />
+  <rect width="64" height="64" rx="14" fill="url(#app-ico-cyc-rise)" opacity=".72" />
+  <rect x=".625" y=".625" width="62.75" height="62.75" rx="13.375" fill="none" stroke="#374653" stroke-width="1.25" />
+  <g id="app-sym-toolbox">
+    <path fill="#74B8E8" d="M20 23V15L25 10H39L44 15V23H38V16H26V23Z"/>
+    <path fill="#F5F7F9" d="M10 25L15 20H49L54 25V48L50 52H14L10 48Z"/>
+    <path fill="#174060" d="M15 26H49V46H15Z"/>
+    <path fill="#08121F" d="M15 26H49V42H15Z"/>
+    <path fill="#FF9254" d="M19 28H24L34 36L24 44H19V41L25 36L19 31Z"/>
+    <path fill="#F5F7F9" d="M33 39H45V44H33Z"/>
+  </g>
 </svg>

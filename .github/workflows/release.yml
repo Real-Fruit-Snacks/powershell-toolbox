@@ -1,70 +1,43 @@
+# The owner reviews and publishes the checked files separately.
 name: release
-
-# A version tag (v1.1.0) publishes its release: CHANGELOG.md must have the tag's section on top,
-# CI and the offline checks must pass on the tagged commit, and then the release gets the
-# section's summary as its notes and the downloads offline.yml built and checked.
 on:
-  push:
-    tags: ['v*.*.*']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  changelog:
+  versions:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
-      - name: CHANGELOG.md has this version's section
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check script versions, page downloads and release notes
         id: version
         shell: pwsh
-        env:
-          TAG: ${{ github.ref_name }}
         run: |
-          if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+)$') { throw "Tag $env:TAG should look like v1.1.0" }
+          $title = Get-Content CHANGELOG.md | Where-Object { $_ -like '## *' } | Select-Object -First 1
+          if ($title -notmatch '^## v(\d+\.\d+\.\d+) ') { throw 'Date the new version in CHANGELOG.md.' }
           $version = $Matches[1]
-          ./tools/release-notes.ps1 -Version $version
+          foreach ($s in Get-ChildItem -File -Filter '*.ps1') {
+            $actual = & $s.FullName -Version
+            if ($actual -ne "$($s.BaseName) v$version") { throw "Version mismatch in $s" }
+          }
+          $page = Get-Content docs/index.html -Raw
+          foreach ($suffix in 'offline.zip', 'dev-windows-x64.zip') {
+            if (-not $page.Contains("download/v$version/powershell-toolbox-$version-$suffix")) { throw "Missing $suffix" }
+          }
+          ./tools/release-notes.ps1 -Version $version >> $env:GITHUB_STEP_SUMMARY
           "version=$version" >> $env:GITHUB_OUTPUT
 
   ci:
-    needs: changelog
+    needs: versions
     uses: ./.github/workflows/ci.yml
 
   offline:
-    needs: changelog
+    needs: [versions, ci]
     uses: ./.github/workflows/offline.yml
     with:
-      version: ${{ needs.changelog.outputs.version }}
-
-  publish:
-    needs: [changelog, ci, offline]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/download-artifact@v7
-        with:
-          name: dist
-          path: dist
-
-      - name: Every download is in SHA256SUMS.txt and matches it
-        working-directory: dist
-        run: |
-          sha256sum -c SHA256SUMS.txt
-          diff <(ls | grep -vx SHA256SUMS.txt | sort) <(awk '{print $2}' SHA256SUMS.txt | sort)
-          ls -l
-
-      - name: Publish
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          VERSION: ${{ needs.changelog.outputs.version }}
-        run: |
-          ./tools/release-notes.ps1 -Version $env:VERSION | Set-Content -LiteralPath "$env:RUNNER_TEMP/notes.md"
-          gh release create $env:TAG (Get-ChildItem dist -File).FullName --title $env:TAG --notes-file "$env:RUNNER_TEMP/notes.md" --verify-tag --latest
-          gh release view $env:TAG
+      version: ${{ needs.versions.outputs.version }}

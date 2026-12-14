@@ -173,4 +173,29 @@ Describe 'Get-RepoDigest' {
             [IO.File]::ReadAllText($out) | Should -Match '### plain-folder'
         }
     }
+
+    It 'can produce a short inventory without fetching content or publishing local details' {
+        $root = Join-Path $TestDrive 'short'
+        $sample = Join-Path $root 'project'
+        New-Item -ItemType Directory -Path $sample -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $sample 'README.md') -Value 'Personal notes'
+        & $script -GitHub -LocalRoot $root -SummaryOnly -OutFile $out 6>$null
+        $text = [IO.File]::ReadAllText($out)
+        $text | Should -Match 'test-owner/alpha-tool'
+        $text | Should -Match 'project'
+        $text | Should -Not -Match 'Personal notes|README\.md|Top level|Branch:'
+        $text | Should -Not -Match ([regex]::Escape($sample))
+        Get-GhCalls $log | Where-Object { $_ -like 'api *' } | Should -BeNullOrEmpty
+    }
+
+    It 'leaves a previous report intact if the only root is missing' {
+        Set-Content -LiteralPath $out -Value 'previous'
+        { & $script -LocalRoot (Join-Path $TestDrive 'missing') -OutFile $out 3>$null 6>$null } | Should -Throw '*No local project folder*'
+        Get-Content -LiteralPath $out | Should -Be 'previous'
+    }
+
+    It 'drops remote query parameters and fragments' {
+        Invoke-Expression (Import-ScriptFunction -Path $script -Name 'Hide-UrlCredential')
+        Hide-UrlCredential 'https://example.org/one.git?key=demo#tag' | Should -Be 'https://example.org/one.git'
+    }
 }

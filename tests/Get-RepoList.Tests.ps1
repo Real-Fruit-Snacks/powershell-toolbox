@@ -55,6 +55,23 @@ Describe 'Get-RepoList' {
         $json.TrimStart() | Should -BeLike '`[*'
     }
 
+    It 'keeps CSV headers first even when warnings are captured' {
+        $output = @(& $script -Format Csv 3>&1)
+        $output.Count | Should -Be 1
+        $output[0] | Should -Match '^"Name","Description","Visibility"'
+        ($output[0] | ConvertFrom-Csv).Count | Should -Be 4
+    }
+
+    It 'keeps redirected <_> output free of terminal styles' -ForEach 'Csv', 'Object' {
+        $shell = (Get-Process -Id $PID).Path
+        $env:NO_COLOR = $null
+        $output = & $shell -NoLogo -NoProfile -NonInteractive -File $script -Format $_
+        $LASTEXITCODE | Should -Be 0
+        ($output -join ' ') | Should -Not -Match '\x1b'
+        if ($_ -eq 'Csv') { $output[0] | Should -Match '^"Name","Description"' }
+        Get-GhCalls $log | Where-Object { $_ -like 'repo list*' } | Should -Not -BeNullOrEmpty
+    }
+
     It 'writes CSV to -OutFile as UTF-8 without a BOM' {
         $out = Join-Path $TestDrive 'repos.csv'
         & $script -Format Csv -OutFile $out
@@ -83,5 +100,34 @@ Describe 'Get-RepoList' {
     It 'throws a plain message when gh is logged out' {
         $env:RFS_TEST_AUTH = 'fail'
         { & $script -Format Object } | Should -Throw '*gh auth login*'
+    }
+
+    It 'emits valid empty exports rather than leaving stale reports' {
+        $empty = Join-Path $TestDrive 'empty'
+        New-Item -ItemType Directory -Path $empty -Force | Out-Null
+        Set-Content (Join-Path $empty 'repos.json') '[]'
+        $env:RFS_TEST_FIXTURES = $empty
+        & $script -Json | Should -BeExactly '[]'
+        & $script -Format Csv | Should -Match '^"Name","Description".*"Url"$'
+        @(& $script -Format Object).Count | Should -Be 0
+        $path = Join-Path $TestDrive 'stale.json'
+        Set-Content -LiteralPath $path -Value 'stale'
+        & $script -Json -OutFile $path 6>$null
+        [IO.File]::ReadAllText($path) | Should -BeExactly '[]'
+    }
+
+    It 'recognizes the JSON shortcut and rejects conflicting formats before contacting GitHub' {
+        { & $script -Format Csv -Json } | Should -Throw '*Choose either*'
+        { & $script -Owner 'my-org/name' } | Should -Throw '*GitHub user*'
+        Get-GhCalls $log | Should -BeNullOrEmpty
+        & $script -Json | Should -BeExactly (& $script -Format Json)
+    }
+
+    It 'does not color a table saved to disk' {
+        $file = Join-Path $TestDrive 'table.txt'
+        & $script -OutFile $file 6>$null
+        $text = [IO.File]::ReadAllText($file)
+        $text | Should -Not -Match ([char]27)
+        $text | Should -Match 'alpha-tool'
     }
 }

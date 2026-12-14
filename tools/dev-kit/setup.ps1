@@ -11,7 +11,7 @@ It downloads nothing and changes nothing outside the kit folder:
 
 - Puts offline\powershell first on PSModulePath and loads Pester and PSScriptAnalyzer from it,
   at exactly the versions in tools\versions.psd1.
-- Makes a Python venv in offline\venv and installs docs\art\requirements.txt into it from the
+- Makes a Python venv in offline\venv and installs tools\requirements.txt into it from the
   wheels in offline\python (pip install --no-index), for the art check.
 - Checks for PowerShell 7, Python, git and gh, and says what's missing and where to get it.
 - Ends with the commands to lint, test and check the art.
@@ -56,9 +56,16 @@ function Invoke-Native {
 
 function Write-Check {
     param([string] $State, [string] $Text)
-    $colors = @{ ok = 'Green'; missing = 'Yellow'; optional = 'DarkGray' }
-    $line = '  {0,-9}{1}' -f $State, $Text
-    if ($env:NO_COLOR) { Write-Host $line } else { Write-Host $line -ForegroundColor $colors[$State] }
+    $status = @{ ok = '[ok]'; missing = '[x]'; optional = '[i]' }
+    $line = '{0,-5}{1}' -f $status[$State], $Text
+    if ($env:NO_COLOR -or $env:TERM -eq 'dumb' -or [Console]::IsOutputRedirected) {
+        Write-Host $line
+    } else {
+        $light = $env:RFS_THEME -in 'dayshift', 'light'
+        $colors = if ($light) { @{ ok = 'DarkGreen'; missing = 'DarkRed'; optional = 'DarkBlue' } }
+        else { @{ ok = 'Green'; missing = 'Red'; optional = 'Cyan' } }
+        Write-Host $line -ForegroundColor $colors[$State]
+    }
 }
 
 $offline = $PSScriptRoot
@@ -78,12 +85,7 @@ if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
     Write-Check missing 'Windows: this kit is for Windows x64. The modules load anywhere, but the Python wheels are for Windows only.'
 }
 
-# Files unzipped from a download carry the internet zone mark, and with the RemoteSigned policy
-# PowerShell won't run them. They came from the release, so clear the mark, inside the kit only.
 $venv = Join-Path $offline 'venv'
-if (Get-Command Unblock-File -ErrorAction SilentlyContinue) {
-    Get-ChildItem -LiteralPath $kit -Recurse -File | Where-Object { -not $_.FullName.StartsWith($venv) } | Unblock-File
-}
 
 # ---- PowerShell
 $pwsh7 = Get-Tool 'PowerShell'
@@ -131,7 +133,7 @@ foreach ($m in $versions.Modules) {
 $py = Get-Tool 'Python'
 $want = $versions.Python
 $wheels = Join-Path $offline 'python'
-$requirements = Join-Path $kit 'docs\art\requirements.txt'
+$requirements = Join-Path $kit 'tools\requirements.txt'
 $probe = 'import sys; print(sys.version.split()[0]); print(sys.executable)'
 $candidates = @()
 if ($Python) { $candidates += , @($Python) }
@@ -146,13 +148,13 @@ foreach ($c in $candidates) {
 }
 $venvPython = Join-Path $venv 'Scripts\python.exe'
 if (-not $found) {
-    Write-Check missing "Python ${want}: not found, and the art check (docs\art\make-art.py) needs it. Install Python $($py.Version): $($py.Url) then run this again, or pass -Python <path to python.exe>."
+    Write-Check missing "Python ${want}: not found, and the art check (tools\check-art.py) needs it. Install Python $($py.Version): $($py.Url) then run this again, or pass -Python <path to python.exe>."
     $missing.Add("Python $want")
 } else {
     Write-Check ok "Python $($found.Version) ($($found.Exe))"
     $cfg = Join-Path $venv 'pyvenv.cfg'
     if ((Test-Path -LiteralPath $cfg) -and -not ((Get-Content -LiteralPath $cfg) -match "^version(_info)?\s*=\s*$([regex]::Escape($want))\.")) {
-        Remove-Item -LiteralPath $venv -Recurse -Force
+        throw "[x] This environment uses a different Python version. Extract a fresh copy of the dev kit for Python $want."
     }
     $steps = @()
     if (-not (Test-Path -LiteralPath $venvPython)) { $steps += , @($found.Exe, @('-m', 'venv', $venv)) }
@@ -192,25 +194,24 @@ $r = Invoke-Native gh @('--version')
 if ($r.ExitCode -eq 0) {
     Write-Check ok (($r.Out -split "`n")[0] -replace '^gh version (\S+).*', 'gh $1')
 } else {
-    Write-Check optional "gh: not found. The tests don't need it (they use tests\stub\gh.ps1); running the scripts for real does. Install gh $($gh.Version): $($gh.Url)"
+    Write-Check optional "gh: not found. The tests don't need it (they use tests\stub\gh.ps1); GitHub operations do. Install gh $($gh.Version): $($gh.Url)"
 }
 
 # ---- what next
 Write-Host ''
 if ($missing.Count) {
-    Write-Host "Not ready: missing $($missing -join ', '). See above. Until then, in this window:"
+    Write-Host "[x] Not ready. Missing $($missing -join ', '). See above. Until then, in this window:"
 } else {
-    Write-Host 'Ready. Next, in this window:'
+    Write-Host '[ok] Ready. Run the checks in this window.'
 }
 Write-Host ''
 if ((Get-Location).ProviderPath -ne $kit) { Write-Host "  Set-Location '$kit'" }
 Write-Host '  Invoke-ScriptAnalyzer -Path . -Settings .\PSScriptAnalyzerSettings.psd1'
 Write-Host '  Invoke-Pester .\tests'
 if (Test-Path -LiteralPath $venvPython) {
-    Write-Host '  .\offline\venv\Scripts\python.exe docs\art\make-art.py'
+    Write-Host '  .\offline\venv\Scripts\python.exe tools\check-art.py'
     Write-Host ''
-    Write-Host 'make-art.py rewrites the README art, docs\runs.js and the transcripts in docs\index.html and'
-    Write-Host 'README.md. If you changed no recorded run and no script help, they come out the same.'
+    Write-Host '[i] The artwork check reads the covers, icons, page images and fonts without rewriting them.'
 }
 Write-Host 'In a new window, run .\offline\setup.ps1 again first.'
 if ($missing.Count) { throw "Dev kit setup is incomplete: missing $($missing -join ', ')." }

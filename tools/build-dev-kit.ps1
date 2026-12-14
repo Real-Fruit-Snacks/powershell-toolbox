@@ -8,15 +8,15 @@ Writes three files to -OutDir:
   powershell-toolbox-<version>-dev-windows-x64.zip
       Unzips to powershell-toolbox-<version>-dev\: the repo at -Ref (git archive, no .git) plus
       offline\ with Pester and PSScriptAnalyzer (Save-Module), the wheels in
-      docs\art\requirements.txt for CPython on Windows x64, the licence of each, setup.ps1
+      tools\requirements.txt for CPython on Windows x64, the licence of each, setup.ps1
       (from tools\dev-kit), README.md (from tools\dev-kit, filled in) and toolchain.psd1.
   powershell-toolbox-<version>-offline.zip
       Unzips to powershell-toolbox-<version>\: the three scripts, README.md, LICENSE and
-      CHANGELOG.md, to install without git.
+      CHANGELOG.md, plus docs/USAGE.md for setup and offline help.
   SHA256SUMS.txt
       Both zips, in sha256sum format.
 
-Every version comes from tools\versions.psd1 and docs\art\requirements.txt at -Ref, the files
+Every version comes from tools\versions.psd1 and tools\requirements.txt at -Ref, the files
 CI reads. The kit's README also records the PowerShell 7, Windows PowerShell, Python and git
 this runs with, as the versions CI used, so run it where CI runs: windows-latest under pwsh,
 after setup-python (.github/workflows/offline.yml does). Needs the network: the PowerShell
@@ -61,7 +61,7 @@ if (-not $OutDir) { $OutDir = Join-Path $root 'dist' }
 $OutDir = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($OutDir)
 
 # The files that make up the offline zip of the scripts.
-$runFiles = 'Get-RepoDigest.ps1', 'Get-RepoList.ps1', 'Invoke-RepoReview.ps1', 'README.md', 'LICENSE', 'CHANGELOG.md'
+$runFiles = 'Get-RepoDigest.ps1', 'Get-RepoList.ps1', 'Invoke-RepoReview.ps1', 'README.md', 'LICENSE', 'CHANGELOG.md', 'docs/USAGE.md'
 
 # Licences the module packages don't carry themselves, as URL templates ({0} is the version).
 # Pester's package has no licence file. Its LICENSE at the tag is the Apache 2.0 notice, which
@@ -130,7 +130,13 @@ function Compress-Folder ([string] $Folder, [string] $ZipPath, [DateTimeOffset] 
     # the commit time, so the same commit and packages give the same zip.
     $base = Split-Path $Folder -Parent
     $files = @(Get-ChildItem -LiteralPath $Folder -Recurse -File -Force | ForEach-Object {
-            [pscustomobject]@{ Path = $_.FullName; Name = $_.FullName.Substring($base.Length + 1).Replace('\', '/') }
+            $entry = $_.FullName.Substring($base.Length + 1).Replace('\', '/')
+            # Save-Module receipts contain the build machine's installation paths.
+            if ($entry -match '/offline/powershell/.+/PSGetModuleInfo\.xml$') { return }
+            if ($entry -match '/(?:AGENTS(?:\.override)?\.md|CLAUDE\.md|\.env(?:\..*)?|PSGetModuleInfo\.xml|[^/]*\.pyc)$|/(?:\.codex|\.git|__pycache__)/') {
+                throw "[x] Unexpected working file in the release. Check $entry"
+            }
+            [pscustomobject]@{ Path = $_.FullName; Name = $entry }
         })
     $names = [string[]]@($files.Name)
     $paths = [string[]]@($files.Path)
@@ -240,7 +246,7 @@ try {
     }
     if (-not $py) { throw "Needs Python $want (tools/versions.psd1) with pip, as python or py -$want. Pass -Python." }
     $pyDir = Join-Path $offline 'python'
-    $requirements = Join-Path $kit 'docs/art/requirements.txt'
+    $requirements = Join-Path $kit 'tools/requirements.txt'
     Invoke-WithRetry 'pip download' {
         Invoke-Checked $py.Exe ($py.Pre + @('-m', 'pip', 'download', '--no-cache-dir', '--disable-pip-version-check',
                 '--only-binary=:all:', '--platform', 'win_amd64', '--implementation', 'cp', '--python-version', $want,
@@ -280,7 +286,7 @@ try {
         [ordered]@{ Name = 'PowerShell'; Version = $pwshVersion; For = 'Testing. CI tests on PowerShell 7 too.'; Url = "https://github.com/PowerShell/PowerShell/releases/download/v$pwshVersion/PowerShell-$pwshVersion-win-x64.msi" }
         [ordered]@{ Name = 'Python'; Version = $py.Version; For = "The art check. Any $want.x works: the wheels are for CPython $want."; Url = "https://www.python.org/ftp/python/$($py.Version)/python-$($py.Version)-amd64.exe" }
         [ordered]@{ Name = 'Git'; Version = $git; For = 'Optional. One test, and the git details in Get-RepoDigest.ps1 -Local.'; Url = "https://github.com/git-for-windows/git/releases/download/v$git/$gitFile" }
-        [ordered]@{ Name = 'GitHub CLI'; Version = $gh; For = 'Only to run the scripts for real. The tests use a stub. Not used by CI; the recorded runs used this one.'; Url = "https://github.com/cli/cli/releases/download/v$gh/gh_${gh}_windows_amd64.msi" }
+        [ordered]@{ Name = 'GitHub CLI'; Version = $gh; For = 'GitHub operations only. Local digests and tests work without it.'; Url = "https://github.com/cli/cli/releases/download/v$gh/gh_${gh}_windows_amd64.msi" }
     )
     foreach ($t in $tools) { if ($t.Url) { Assert-Url $t.Url } }
 
@@ -302,8 +308,8 @@ try {
     $bundledText = if ($bundled.Count) { ', and of what they bundle: ' + ($bundled -join ', ') } else { '' }
     $contents = @(
         "- The repo at $at, as ``git archive`` makes it: no ``.git``."
-        "- ``offline/powershell/``: $modulesText, as ``Save-Module`` saves them from the PowerShell Gallery."
-        "- ``offline/python/``: $wheelsText. That's ``docs/art/requirements.txt`` for CPython $want on Windows x64."
+        "- ``offline/powershell/``: $modulesText, from the PowerShell Gallery, without installation receipts."
+        "- ``offline/python/``: $wheelsText. That's ``tools/requirements.txt`` for CPython $want on Windows x64."
         "- ``offline/licences/``: the licence of each of those$bundledText."
         '- `offline/setup.ps1`: sets up a PowerShell window to use them.'
         '- `offline/toolchain.psd1`: the versions and links below, for `setup.ps1`.'
@@ -324,7 +330,16 @@ try {
     # ---- the offline zip of the scripts
     $run = Join-Path $stage "run/$repo-$Version"
     New-Item -ItemType Directory -Path $run -Force | Out-Null
-    foreach ($f in $runFiles) { Copy-Item -LiteralPath (Join-Path $kit $f) -Destination $run }
+    New-Item -ItemType Directory -Path (Join-Path $run 'docs') | Out-Null
+    foreach ($f in $runFiles) {
+        Copy-Item -LiteralPath (Join-Path $kit $f) -Destination (Join-Path $run $f)
+    }
+    # The compact scripts ZIP has its own guide. Keep its links valid offline.
+    $start = Join-Path $run 'README.md'
+    $text = [IO.File]::ReadAllText($start)
+    $text = $text -replace '(?s)<picture>.*?</picture>.*?## Start locally.*?(?=```powershell)', "## Start locally`n`nOpen this folder in Windows PowerShell 5.1 or PowerShell 7.`n`n"
+    $text = $text -replace '(?s)## Learn more.*', "[Options and privacy](docs/USAGE.md) | [Changes](CHANGELOG.md) | [MIT license](LICENSE)`n"
+    [IO.File]::WriteAllText($start, $text, [Text.UTF8Encoding]::new($false))
 
     # ---- zips and sums
     New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
@@ -339,5 +354,9 @@ try {
         Write-Host ('{0,10:N1} KB  {1}' -f ((Get-Item -LiteralPath $f).Length / 1KB), $f)
     }
 } finally {
-    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    $temp = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
+    $full = [IO.Path]::GetFullPath($stage)
+    if ([IO.Path]::GetDirectoryName($full) -eq $temp -and [IO.Path]::GetFileName($full) -match '^powershell-toolbox-build-[0-9a-f]{8}$') {
+        Remove-Item -LiteralPath $full -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
