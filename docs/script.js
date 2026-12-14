@@ -6,6 +6,23 @@ const root = document.documentElement;
 const themeButton = $('#theme');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
+// Browsers can stop scrolling as soon as the button edge comes into view.
+const pageScroll = $('#page-scroll');
+pageScroll.addEventListener('focusin', ({ target }) => {
+  requestAnimationFrame(() => {
+    if (target !== document.activeElement || !target.matches(':focus-visible')) return;
+    const box = target.getBoundingClientRect();
+    const panel = pageScroll.getBoundingClientRect();
+    const gap = 12;
+    if (box.height + 2 * gap > pageScroll.clientHeight) return;
+    const above = Math.floor(box.top - panel.top - gap);
+    const below = Math.ceil(box.bottom - panel.bottom + gap);
+    if (above < 0 || below > 0) {
+      pageScroll.scrollBy({ top: above < 0 ? above : below, behavior: 'instant' });
+    }
+  });
+});
+
 function setTheme(name) {
   // Switch foreground and background together, including in the transition snapshot.
   root.classList.add('theme-change');
