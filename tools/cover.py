@@ -43,7 +43,9 @@ def main():
             svg = cover.compose(cfg, mode, directory)
             clean = "\n".join(line.rstrip() for line in svg.splitlines()) + "\n"
             output.write_text(clean, encoding="utf-8", newline="\n")
-            print(f"[ok] Wrote {output.name}")
+            still = output.with_name(f"cover-{mode}-still.png")
+            cover.render_png(clean, str(still))
+            print(f"[ok] Wrote {output.name} and {still.name}")
         cover.render_png(cover.compose(cfg, "dark", directory, social=True), str(ASSETS / "social-dark.png"))
         print("[ok] Wrote social-dark.png")
 

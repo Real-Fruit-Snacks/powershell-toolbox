@@ -83,6 +83,11 @@ def covers():
         panels = (parent for parent in doc.iter() if len(parent) >= len(shapes))
         require(any([shape(node) for node in list(panel)[-len(shapes):]] == shapes for panel in panels),
                 f"Rebuild {name} from toolbox.svg")
+        birds = doc.find(f".//{SVG}g[@class='birds']")
+        require(birds is not None and len(birds.findall(SVG + "path")) == 5, f"Expected five geese in {name}")
+        still = ART / f"cover-{mode}-still.png"
+        png(still.read_bytes(), (1200, 560), still.name)
+        require('srcset="docs/assets/' + still.name + '"' in readme, f"README missing {still.name}")
         bg = ART / f"afterglow-{mode}-static.png"
         png(bg.read_bytes(), (1600, 800), bg.name)
     png((ART / "social-dark.png").read_bytes(), (1280, 640), "Social image")
