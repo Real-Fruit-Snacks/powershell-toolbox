@@ -7,21 +7,25 @@ const themeButton = $('#theme');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
 // Browsers can stop scrolling as soon as the button edge comes into view.
-const pageScroll = $('#page-scroll');
-pageScroll.addEventListener('focusin', ({ target }) => {
+function revealFocus(region, target) {
   requestAnimationFrame(() => {
-    if (target !== document.activeElement || !target.matches(':focus-visible')) return;
-    const box = target.getBoundingClientRect();
-    const panel = pageScroll.getBoundingClientRect();
+    if (target === region || target !== document.activeElement || !target.matches(':focus-visible')) return;
     const gap = 12;
-    if (box.height + 2 * gap > pageScroll.clientHeight) return;
+    const field = target.closest('#name-field');
+    const item = field && field.offsetHeight + 2 * gap <= region.clientHeight ? field : target;
+    const box = item.getBoundingClientRect();
+    const panel = region.getBoundingClientRect();
+    if (box.height + 2 * gap > region.clientHeight) return;
     const above = Math.floor(box.top - panel.top - gap);
     const below = Math.ceil(box.bottom - panel.bottom + gap);
     if (above < 0 || below > 0) {
-      pageScroll.scrollBy({ top: above < 0 ? above : below, behavior: 'instant' });
+      region.scrollBy({ top: above < 0 ? above : below, behavior: 'instant' });
     }
   });
-});
+}
+for (const region of [$('#page-scroll'), $('#dialog-content')]) {
+  region.addEventListener('focusin', event => revealFocus(region, event.target));
+}
 
 function setTheme(name) {
   // Switch foreground and background together, including in the transition snapshot.
@@ -33,28 +37,46 @@ function setTheme(name) {
   root.getBoundingClientRect();
   root.classList.remove('theme-change');
 }
-themeButton.addEventListener('click', async () => {
-  const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+// Count every click, including those made before the next snapshot is ready.
+let requestedTheme = root.dataset.theme;
+let switchingTheme = false;
+async function switchTheme(name) {
+  requestedTheme = name;
+  if (switchingTheme) return;
+  switchingTheme = true;
+  try {
+    while (root.dataset.theme !== requestedTheme) {
+      const next = requestedTheme;
+      if (reduced.matches || !document.startViewTransition) {
+        setTheme(next);
+        continue;
+      }
+      const rect = themeButton.getBoundingClientRect();
+      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+      const radius = Math.ceil(Math.hypot(Math.max(x, innerWidth-x), Math.max(y, innerHeight-y)));
+      try {
+        const transition = document.startViewTransition(() => setTheme(next));
+        await transition.ready;
+        root.animate({clipPath: [0,radius].map(r => 'circle(' + r + 'px at ' + x + 'px ' + y + 'px)')},
+          {duration:440, easing:'ease-out', pseudoElement:'::view-transition-new(root)'});
+        await transition.finished;
+      } catch { setTheme(next); }
+    }
+  } finally {
+    switchingTheme = false;
+  }
+}
+themeButton.addEventListener('click', () => {
+  const next = requestedTheme === 'dark' ? 'light' : 'dark';
   try {
     localStorage.setItem('rfs-theme', next);
     localStorage.setItem('color-scheme', next);
   } catch {}
-  if (reduced.matches || !document.startViewTransition) return setTheme(next);
-  const rect = themeButton.getBoundingClientRect();
-  const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
-  const radius = Math.ceil(Math.hypot(Math.max(x, innerWidth-x), Math.max(y, innerHeight-y)));
-  const transition = document.startViewTransition(() => setTheme(next));
-  try {
-    await transition.ready;
-    root.animate({clipPath: [0,radius].map(r => `circle(${r}px at ${x}px ${y}px)`)},
-      {duration: 440, easing: 'ease-out', pseudoElement: '::view-transition-new(root)'});
-  } catch { /* A second click can supersede the transition. */ }
+  switchTheme(next);
 });
 window.addEventListener('storage', e => {
-  if (['rfs-theme','color-scheme'].includes(e.key) && ['light','dark'].includes(e.newValue)
-      && root.dataset.theme !== e.newValue) setTheme(e.newValue);
+  if (['rfs-theme','color-scheme'].includes(e.key) && ['light','dark'].includes(e.newValue)) switchTheme(e.newValue);
 });
-
 
 const all = selector => [...document.querySelectorAll(selector)];
 function press(group, button) {
@@ -65,33 +87,33 @@ setTheme(root.dataset.theme);
 
 const copyButton = $('#copy');
 const copyStatus = $('#rfs-toast');
+const copyLabel = RFS.reserveLabel(copyButton.querySelector('span'), 'Copied', 'Copy manually');
 let copyTimer;
 let copyRequest = 0;
 
 function setCopyLabel(label, icon) {
-  copyButton.querySelector('span').textContent = label;
+  copyLabel.textContent = label;
   copyButton.querySelector('use').setAttribute('href', 'rfs-icons.svg#rfs-i-' + icon);
 }
 function resetCopy() {
   copyRequest++;
   clearTimeout(copyTimer);
   setCopyLabel('Copy command', 'copy');
-  copyButton.classList.remove('is-copied');
-  copyStatus.className = 'visually-hidden';
+  copyButton.classList.remove('is-copied','is-warn');
   copyStatus.textContent = '';
 }
 copyButton.addEventListener('click', async () => {
   resetCopy();
   // A permission prompt can outlive the selected example.
   const request = copyRequest;
-  const source = $('#command');
+  const source = command;
   try {
     await navigator.clipboard.writeText(source.textContent);
   } catch {
     if (request !== copyRequest) return;
     window.getSelection().selectAllChildren(source);
     setCopyLabel('Copy manually', 'alert-triangle');
-    copyStatus.className = 'rfs-toast is-warn';
+    copyButton.classList.add('is-warn');
     copyStatus.textContent = '[!] Clipboard access unavailable. Copy the selected command using your browser.';
     return;
   }
@@ -120,13 +142,55 @@ function el(tag, text, style) {
   if (style) item.className = style;
   return item;
 }
-function setCommand(script, args, note) {
-  resetCopy();
-  const code = $('#command');
-  code.replaceChildren(el('span', '.\\' + script + '.ps1', 'rfs-tok-fn'));
-  for (const part of args) code.append(' ', el('span', part, part.startsWith('-') ? 'rfs-tok-kw' : 'rfs-tok-str'));
-  $('#command-note').textContent = note;
+// Size the command and safety note from the same options used for display and copy.
+function listCommand(format, exclude) {
+  return {
+    parts:['.\\Get-RepoList.ps1','-Format',format,...(exclude ? ['-ExcludeForks'] : [])],
+    note:format==='Object' ? 'Pass the objects to another PowerShell command to filter or sort the list.' :
+      'This command lists your active GitHub account. Add -OutFile to save the result.'
+  };
 }
+function digestCommand(source, brief) {
+  const parts=['.\\Get-RepoDigest.ps1'];
+  if (source !== 'local') parts.push('-GitHub');
+  if (source !== 'github') parts.push('-Local');
+  if (brief) parts.push('-SummaryOnly');
+  return {
+    parts, note:'Running this command replaces repos-digest.md in your projects folder. ' +
+      (brief ? 'Names and GitHub descriptions may be private.' : 'Review paths, README text and commit details before sharing.')
+  };
+}
+function reviewCommand(order) {
+  return {
+    parts:['.\\Invoke-RepoReview.ps1','-SortBy', order, '-WhatIf'],
+    note:'This command previews your repositories and writes a local log. Keep -WhatIf to prevent changes on GitHub.'
+  };
+}
+const values = select => [...$(select).options].map(option => option.value);
+const commands = [
+  ...values('#format').flatMap(v => [listCommand(v,true), listCommand(v,false)]),
+  ...values('#source').flatMap(v => [digestCommand(v,true), digestCommand(v,false)]),
+  ...values('#sort').map(reviewCommand)
+];
+const command = RFS.reserveLabel($('#command'), ...commands.map(c=>c.parts.join(' ')));
+const commandNote = RFS.reserveLabel($('#command-note'), ...commands.map(c=>c.note));
+function setCommand({parts:[script,...args], note}) {
+  resetCopy();
+  command.replaceChildren(el('span', script, 'rfs-tok-fn'));
+  for (const part of args) command.append(' ', el('span', part, part.startsWith('-') ? 'rfs-tok-kw' : 'rfs-tok-str'));
+  commandNote.textContent = note;
+}
+function headerSlots(selector, variants) {
+  const cells = all(selector);
+  const labels = [...cells.map(cell=>cell.textContent), ...variants];
+  return cells.map(cell=>RFS.reserveLabel(cell, ...labels));
+}
+const dryRunTitle = name => 'Dry run · ' + name;
+const [listTitle,, reviewTitle] = headerSlots('.bar > :first-child',
+  ['Object properties', ...values('#format'), ...local.map(dryRunTitle)]);
+const [count, reportSize, position] = headerSlots('.bar > :last-child',
+  ['5 repositories', 'Summary', 'Full report · Excerpt', 'Repo 1 of 3', '3 of 3 reviewed']);
+
 function scrollable(output, label) {
   const scroll = output.scrollHeight > output.clientHeight + 1;
   if (scroll) {
@@ -200,24 +264,20 @@ function showList() {
   const exclude = $('#forks').checked;
   const rows = samples.filter(r => !exclude || !r.fork).map(attributes);
   const output = $('#list-out');
-  $('#out-name').textContent = {Table:'Sample summary', Object:'Object properties'}[format] || format;
-  $('#count').textContent = rows.length + ' repositories';
+  listTitle.textContent = {Table:'Sample summary', Object:'Object properties'}[format] || format;
+  count.textContent = rows.length + ' repositories';
   output.replaceChildren(format==='Table' ? tableFor(rows) : previewCode(format,rows));
   output.scrollTop = 0;
   scrollable(output, 'List result');
-  setCommand('Get-RepoList', ['-Format',format,...(exclude ? ['-ExcludeForks'] : [])],
-    format==='Object' ? 'Pass the objects to another PowerShell command to filter or sort the list.' :
-    'This command lists your active GitHub account. Add -OutFile to save the result.');
+  setCommand(listCommand(format, exclude));
   info.textContent = `${format} preview. ${rows.length} sample repositories.`;
 }
 function showDigest() {
   const source = $('#source').value, brief = $('#summary').checked;
   const output = $('#digest-out');
-  const args=[];
   output.replaceChildren(el('h4','Repo digest'));
-  $('#size').textContent = brief ? 'Summary' : 'Full report · Excerpt';
+  reportSize.textContent = brief ? 'Summary' : 'Full report · Excerpt';
   if (source !== 'local') {
-    args.push('-GitHub');
     const repos = samples.filter(r => !r.fork && !r.archived).sort((a,b)=>b.pushed.localeCompare(a.pushed));
     output.append(el('h5','GitHub repos ('+repos.length+')'));
     const ul = el('ul');
@@ -234,7 +294,6 @@ function showDigest() {
     }
   }
   if (source !== 'github') {
-    args.push('-Local');
     output.append(el('h5','Local repos ('+local.length+')'));
     const ul=el('ul');
     for (const name of local) {
@@ -249,17 +308,21 @@ function showDigest() {
     }
     output.append(ul);
   }
-  if (brief) args.push('-SummaryOnly');
   output.scrollTop = 0;
   scrollable(output, 'Report preview');
-  setCommand('Get-RepoDigest',args, 'Running this command replaces repos-digest.md in your projects folder. ' +
-    (brief ? 'Names and GitHub descriptions may be private.' : 'Review paths, README text and commit details before sharing.'));
+  setCommand(digestCommand(source, brief));
   info.textContent=$('#size').textContent+' from '+$('#source').selectedOptions[0].textContent+'.';
 }
 
 function queue() {
   return samples.filter(r=>!r.fork && !r.archived).sort((a,b) => current.order === 'size' ?
     b.size - a.size : a[current.order].localeCompare(b[current.order]));
+}
+// Reserve each field separately so that the next repository leaves the buttons in place.
+function field(tag, values, value) {
+  const node = el(tag, value);
+  RFS.reserveLabel(node, ...values);
+  return node;
 }
 function showReview() {
   const choices = current.decisions;
@@ -268,16 +331,21 @@ function showReview() {
   const output = $('#repo');
   const log = $('#review-log ol');
   const size = kb => kb < 1024 ? kb+' KB' : (kb/1024).toFixed(1)+' MB';
-  $('#position').textContent = done ? choices.length+' of '+list.length+' reviewed' : 'Repo '+(choices.length+1)+' of '+list.length;
+  reviewTitle.textContent = done ? 'Dry run · Sample data' : dryRunTitle(r.name);
+  position.textContent = done ? choices.length+' of '+list.length+' reviewed' : 'Repo '+(choices.length+1)+' of '+list.length;
   $('#restart').disabled = !choices.length && !current.quit;
   $('#decisions').hidden = $('#review-keys').hidden = done;
   if (done) {
+    $('#review-live').scrollTop = 0;
     output.replaceChildren(el('h4',current.quit ? 'Review stopped' : 'Review complete'),
       el('p','No repositories changed. Start over to practice again.'));
   } else {
     const meta = el('div',undefined,'repo-meta');
-    meta.append(el('span',r.private?'Private':'Public'),el('span',size(r.size)),el('span','Last push · '+r.pushed));
-    output.replaceChildren(el('h4','field-kit/'+r.name),meta,el('p',r.description));
+    meta.append(field('span',['Private','Public'],r.private?'Private':'Public'),
+      field('span',list.map(item=>size(item.size)),size(r.size)),
+      field('span',list.map(item=>'Last push · '+item.pushed),'Last push · '+r.pushed));
+    output.replaceChildren(field('h4',list.map(item=>'field-kit/'+item.name),'field-kit/'+r.name),meta,
+      field('p',list.map(item=>item.description),r.description));
   }
   $('#review-log').hidden = !choices.length && !current.quit;
   log.replaceChildren();
@@ -290,11 +358,16 @@ function showReview() {
   if (current.quit && r) addLine(r.name,'Stopped here');
   const last=log.lastElementChild;
   info.textContent=(last ? last.lastChild.textContent+'. ' : '') + $('#position').textContent+'. '+output.firstChild.textContent;
-  setCommand('Invoke-RepoReview',['-SortBy', current.order, '-WhatIf'],
-    'This command previews your repositories and writes a local log. Keep -WhatIf to prevent changes on GitHub.');
+  setCommand(reviewCommand(current.order));
 }
 const dialog=$('#dialog');
+const dialogContent=$('#dialog-content');
+new ResizeObserver(() => {
+  if (dialog.open) scrollable(dialogContent, 'Practice details');
+}).observe(dialogContent);
 const answer=$('#confirm-name');
+const mismatch = '[!] Enter the exact name.';
+const matchStatus = RFS.reserveLabel($('#match'), '[ok] Exact match', mismatch);
 let result;
 function promptFor(kind, title, copyText, done, pendingName) {
   result={kind, done, pendingName};
@@ -308,15 +381,17 @@ function promptFor(kind, title, copyText, done, pendingName) {
   $('#confirm').disabled=!!pendingName;
   $('#name-field').hidden=!pendingName;
   answer.value='';
-  $('#match').textContent='';
+  matchStatus.textContent='';
   dialog.showModal();
+  dialogContent.scrollTop=0;
+  scrollable(dialogContent, 'Practice details');
   $('#cancel').focus({preventScroll:true});
 }
 $('#cancel').addEventListener('click',()=>dialog.close());
 answer.addEventListener('input',()=>{
   const match=answer.value===result.pendingName;
   $('#confirm').disabled=!match;
-  $('#match').textContent=match ? '[ok] Exact match' : answer.value ? '[!] Use the exact name, including capitalization.' : '';
+  matchStatus.textContent=match ? '[ok] Exact match' : answer.value ? mismatch : '';
   $('#match').classList.toggle('ok',match);
 });
 $('#dialog form').addEventListener('submit',event=>{
@@ -330,6 +405,7 @@ function reset(order) {
   $('#sort').value=order;
   current.decisions=[];
   current.quit=false;
+  $('#review-live').scrollTop = 0;
   showReview();
 }
 $('#sort').addEventListener('change',event=>{
@@ -372,7 +448,9 @@ $('#review-live').addEventListener('keydown',event=>{
 function view(name) {
   current.view=name;
   press('[data-view]',$('#tab-'+name));
-  for (const panel of all('.demo')) panel.hidden = panel.id!=='run-'+name;
+  for (const panel of all('.demo')) {
+    panel.inert = panel.hidden = panel.id!=='run-'+name;
+  }
   ({list:showList,digest:showDigest,review:showReview})[name]();
 }
 for(const b of all('[data-view]')) b.addEventListener('click',()=>view(b.dataset.view));
@@ -385,6 +463,9 @@ function linkedView(){
     $('#scripts').scrollIntoView({block:'start'});
   }
 }
+document.addEventListener('keydown', event => {
+  if (event.repeat && ['Enter', ' '].includes(event.key) && event.target.matches('button')) event.preventDefault();
+});
 root.classList.add('ready');
 view('list');
 linkedView();

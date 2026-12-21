@@ -16,7 +16,9 @@ The [workspace](https://real-fruit-snacks.github.io/powershell-toolbox/#scripts)
 
 Changing a format, source or sort order updates the example and the command together. Each review command includes `-WhatIf`. A practice log lasts until you restart the example or reload the page. The only saved preference is the color theme. The examples make no GitHub requests.
 
-The page uses the same toolbox silhouette in the 64-unit product icon and the cover illustration. The orange prompt and steel handle stay legible in a 16-pixel tab. Two static lake scenes, the icon sprite and all fonts ship with the site. Motion honors the browser’s reduced motion preference.
+All three example panels share grid rows. Only the selected one is interactive. Scroll inside a longer result to read the remaining entries. In the review, focus the sample to use its letter shortcuts. A longer command, a new repository or a clipboard status fits the same space as the other choices, even with larger text.
+
+The page uses the same toolbox silhouette in the 64-unit product icon and the cover illustration. The orange prompt and steel handle stay legible in a 16-pixel tab. Two static lake scenes, the icon sprite and all fonts ship with the site. The README offers still PNGs in both themes for reduced motion. The same preference disables page transitions and animation.
 
 ## Verification
 

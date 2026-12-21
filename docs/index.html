@@ -36,9 +36,9 @@
     } catch {}
   </script>
   <link rel="stylesheet" href="rfs-fonts.css">
-  <link rel="stylesheet" href="rfs.css?v=3.1.2">
-  <link rel="stylesheet" href="rfs-components.css?v=3.1.2">
-  <link rel="stylesheet" href="styles.css?v=1.2.0">
+  <link rel="stylesheet" href="rfs.css?v=3.3.2">
+  <link rel="stylesheet" href="rfs-components.css?v=3.3.2">
+  <link rel="stylesheet" href="styles.css?v=3.3.2">
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -63,8 +63,8 @@
       "softwareVersion": "1.2.0"
     }
   </script>
-  <script defer src="rfs-motion.js?v=3.1.2"></script>
-  <script defer src="script.js?v=1.2.0"></script>
+  <script defer src="rfs-motion.js?v=3.3.2"></script>
+  <script defer src="script.js?v=3.3.2"></script>
 </head>
 <body class="rfs-shell">
   <a href="#top" class="skip">Skip to content</a>
@@ -85,8 +85,8 @@
     <main id="top" tabindex="-1">
       <section class="hero" aria-labelledby="h1">
         <div class="sky" aria-hidden="true">
-          <img src="assets/afterglow-dark-static.png" class="only-dark" width="1600" height="800" fetchpriority="high" alt="">
-          <img src="assets/afterglow-light-static.png" class="only-light" width="1600" height="800" alt="">
+          <img src="assets/afterglow-dark-static.png?v=3.3.2" class="only-dark" width="1600" height="800" fetchpriority="high" alt="">
+          <img src="assets/afterglow-light-static.png?v=3.3.2" class="only-light" width="1600" height="800" alt="">
           <img src="assets/toolbox.svg" class="toolbox" width="976" height="448" alt="">
         </div>
         <div class="wrap hero-inner">
@@ -105,8 +105,8 @@
 
       <section class="wrap benefits" aria-label="What you can do">
         <article><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-git-branch"></use></svg><h2>List repositories</h2><p>See the language, visibility and last push. Export a table, CSV, JSON or PowerShell objects.</p></article>
-        <article><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-book"></use></svg><h2>Build a digest</h2><p>Collect project details from GitHub or local folders. Skip README text with <code>-SummaryOnly</code>.</p></article>
-        <article><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-shield-check"></use></svg><h2>Review one at a time</h2><p>Preview archive and delete decisions with <code>-WhatIf</code>. Keep a local log of each choice.</p></article>
+        <article><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-book"></use></svg><h2>Build a digest</h2><p>Collect project details from GitHub or local folders. Use <code>-SummaryOnly</code> to skip README text.</p></article>
+        <article><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-shield-check"></use></svg><h2>Review one at a time</h2><p>Use <code>-WhatIf</code> to preview archives and deletions. Keep a local log of each choice.</p></article>
       </section>
 
       <section id="scripts" class="wrap section" aria-labelledby="scripts-h">
@@ -120,60 +120,62 @@
             <button type="button" id="tab-digest" data-view="digest" aria-controls="run-digest" aria-pressed="false"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-book"></use></svg> Digest</button>
             <button type="button" id="tab-review" data-view="review" aria-controls="run-review" aria-pressed="false"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-shield-check"></use></svg> Review</button>
           </div>
-          <div class="demo" id="run-list" role="group" aria-labelledby="list-title">
-            <div class="options">
-              <h3 id="list-title">Get-RepoList</h3>
-              <p>Export the repositories your GitHub account can see.</p>
-              <label for="format">Output format</label>
-              <select id="format" class="rfs-select">
-                <option>Table</option><option>Markdown</option><option>CSV</option><option>JSON</option><option>Object</option>
-              </select>
-              <label class="rfs-check-label"><input type="checkbox" id="forks" class="rfs-check"> Exclude forks</label>
-            </div>
-            <div class="preview">
-              <div class="bar"><span id="out-name">Sample repositories</span><span id="count"></span></div>
-              <div id="list-out"></div>
-            </div>
-          </div>
-          <div class="demo" id="run-digest" role="group" aria-labelledby="digest-title" hidden>
-            <div class="options">
-              <h3 id="digest-title">Get-RepoDigest</h3>
-              <p>Save one Markdown report to your projects folder.</p>
-              <label for="source">Include projects from</label>
-              <select id="source" class="rfs-select">
-                <option value="local">Local folders</option><option value="github">GitHub</option><option value="both">Both sources</option>
-              </select>
-              <label class="rfs-check-label"><input type="checkbox" id="summary" class="rfs-check" checked> Summary only</label>
-            </div>
-            <div class="preview">
-              <div class="bar"><span>repos-digest.md</span><span id="size"></span></div>
-              <div class="report" id="digest-out"></div>
-            </div>
-          </div>
-          <div class="demo" id="run-review" role="group" aria-labelledby="review-title" hidden>
-            <div class="options">
-              <h3 id="review-title">Invoke-RepoReview</h3>
-              <p>Practice with three examples. Forks and archived projects are skipped.</p>
-              <label for="sort">Review order</label>
-              <select id="sort" class="rfs-select">
-                <option value="pushed">Oldest push first</option><option value="name">Name</option><option value="size">Largest first</option>
-              </select>
-              <button type="button" id="restart" class="rfs-btn rfs-btn-outline rfs-btn-sm"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-refresh"></use></svg> Start over</button>
-            </div>
-            <div class="preview">
-              <div class="bar"><span>Dry run · Sample data</span><span id="position"></span></div>
-              <div id="review-live" tabindex="0" role="group" aria-label="Review sample repositories" aria-describedby="review-keys">
-                <div id="repo"></div>
-                <div class="actions" id="decisions">
-                  <button type="button" class="rfs-btn rfs-btn-beacon" data-key="k" aria-keyshortcuts="K"><kbd>K</kbd> Keep</button>
-                  <button type="button" class="rfs-btn rfs-btn-outline" data-key="a" aria-keyshortcuts="A"><kbd>A</kbd> Archive</button>
-                  <button type="button" class="rfs-btn rfs-btn-fault-outline" data-key="d" aria-keyshortcuts="D"><kbd>D</kbd> Delete</button>
-                  <button type="button" class="rfs-btn rfs-btn-outline" data-key="o" aria-keyshortcuts="O"><kbd>O</kbd> Details</button>
-                  <button type="button" class="rfs-btn rfs-btn-outline" data-key="q" aria-keyshortcuts="Q"><kbd>Q</kbd> Quit</button>
-                </div>
-                <p id="review-keys">Use the letter keys while this example has focus. O shows sample details here and opens GitHub in the live script.</p>
+          <div class="workspace rfs-panel-stack">
+            <div class="demo" id="run-list" role="group" aria-labelledby="list-title">
+              <div class="options">
+                <h3 id="list-title">Get-RepoList</h3>
+                <p>Export the repositories your GitHub account can see.</p>
+                <label for="format">Output format</label>
+                <select id="format" class="rfs-select">
+                  <option>Table</option><option>Markdown</option><option>CSV</option><option>JSON</option><option>Object</option>
+                </select>
+                <label class="rfs-check-label"><input type="checkbox" id="forks" class="rfs-check"> Exclude forks</label>
               </div>
-              <div id="review-log" hidden><h4>Decision log</h4><ol></ol></div>
+              <div class="preview">
+                <div class="bar"><span id="out-name">Sample repositories</span><span id="count"></span></div>
+                <div id="list-out"></div>
+              </div>
+            </div>
+            <div class="demo" id="run-digest" role="group" aria-labelledby="digest-title" hidden inert>
+              <div class="options">
+                <h3 id="digest-title">Get-RepoDigest</h3>
+                <p>Save one Markdown report to your projects folder.</p>
+                <label for="source">Project source</label>
+                <select id="source" class="rfs-select">
+                  <option value="local">Local folders</option><option value="github">GitHub</option><option value="both">Both sources</option>
+                </select>
+                <label class="rfs-check-label"><input type="checkbox" id="summary" class="rfs-check" checked> Summary only</label>
+              </div>
+              <div class="preview">
+                <div class="bar"><span>repos-digest.md</span><span id="size"></span></div>
+                <div class="report" id="digest-out"></div>
+              </div>
+            </div>
+            <div class="demo" id="run-review" role="group" aria-labelledby="review-title" hidden inert>
+              <div class="options">
+                <h3 id="review-title">Invoke-RepoReview</h3>
+                <p>Practice with three examples. Forks and archived projects are skipped.</p>
+                <label for="sort">Review order</label>
+                <select id="sort" class="rfs-select">
+                  <option value="pushed">Oldest push</option><option value="name">Name</option><option value="size">Largest first</option>
+                </select>
+                <button type="button" id="restart" class="rfs-btn rfs-btn-outline rfs-btn-sm"><svg class="rfs-icon" aria-hidden="true" width="20" height="20"><use href="rfs-icons.svg#rfs-i-refresh"></use></svg> Start over</button>
+              </div>
+              <div class="preview">
+                <div class="bar"><span>Dry run · Sample data</span><span id="position"></span></div>
+                <div id="review-live" tabindex="0" role="region" aria-label="Review sample repositories" aria-describedby="review-keys">
+                  <div id="repo"></div>
+                  <div class="actions" id="decisions">
+                    <button type="button" class="rfs-btn rfs-btn-beacon" data-key="k" aria-keyshortcuts="K"><kbd>K</kbd> Keep</button>
+                    <button type="button" class="rfs-btn rfs-btn-outline" data-key="a" aria-keyshortcuts="A"><kbd>A</kbd> Archive</button>
+                    <button type="button" class="rfs-btn rfs-btn-fault-outline" data-key="d" aria-keyshortcuts="D"><kbd>D</kbd> Delete</button>
+                    <button type="button" class="rfs-btn rfs-btn-outline" data-key="o" aria-keyshortcuts="O"><kbd>O</kbd> Details</button>
+                    <button type="button" class="rfs-btn rfs-btn-outline" data-key="q" aria-keyshortcuts="Q"><kbd>Q</kbd> Quit</button>
+                  </div>
+                  <p id="review-keys">Use the letter keys here. O shows details here and opens GitHub in PowerShell.</p>
+                  <div id="review-log" hidden><h4>Decision log</h4><ol></ol></div>
+                </div>
+              </div>
             </div>
           </div>
           <div class="rfs-code-card">
@@ -289,13 +291,15 @@
   <dialog class="rfs-dialog" id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-copy">
     <div class="rfs-dialog-bar"></div>
     <form class="rfs-dialog-body" method="dialog">
-      <p class="eyebrow">Fictional workspace</p>
-      <h2 class="rfs-dialog-title" id="dialog-title"></h2>
-      <p class="rfs-dialog-copy" id="dialog-copy"></p>
-      <div id="name-field" hidden>
-        <label for="confirm-name">Repository name</label>
-        <input id="confirm-name" type="text" class="rfs-input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="match">
-        <p id="match" role="status"></p>
+      <div id="dialog-content">
+        <p class="eyebrow">Fictional workspace</p>
+        <h2 class="rfs-dialog-title" id="dialog-title"></h2>
+        <p class="rfs-dialog-copy" id="dialog-copy"></p>
+        <div id="name-field" hidden>
+          <label for="confirm-name">Repository name</label>
+          <input id="confirm-name" type="text" class="rfs-input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="match">
+          <p id="match" role="status"></p>
+        </div>
       </div>
       <div class="rfs-dialog-actions">
         <button type="button" id="cancel" class="rfs-btn rfs-btn-outline" autofocus>Cancel</button>

@@ -3,8 +3,10 @@
 List GitHub repos, build a digest and review each project
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cover-dark.svg">
-  <img alt="PowerShell Toolbox, a steel toolbox with an orange prompt on a ridge above a lake at sunrise" src="docs/assets/cover-light.svg" width="100%">
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="docs/assets/cover-light-still.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/cover-dark-still.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/cover-light.svg">
+  <img alt="PowerShell Toolbox, a steel toolbox with an orange prompt on a ridge above a lake at sunrise" src="docs/assets/cover-dark.svg" width="100%">
 </picture>
 
 ## Start locally

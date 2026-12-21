@@ -27,7 +27,7 @@ For offline development, use the Windows x64 developer ZIP on the [release page]
 
 Serve `docs` locally with `python -m http.server 8080 --bind 127.0.0.1 --directory docs`. Check both themes, keyboard control, reduced motion, narrow layouts, zoom, high contrast and the fallback when JavaScript is disabled. Compare copied commands with fixture output.
 
-To edit the cover, use [cover.toml](docs/assets/cover.toml) and [toolbox.svg](docs/assets/toolbox.svg). The renderer expects an adjacent [rfs-brand](https://github.com/Real-Fruit-Snacks/rfs-brand) checkout at v3.1.2. Its cover and icon tools have separate rendering dependencies. The offline kit checks existing files without the renderer.
+To edit the cover, use [cover.toml](docs/assets/cover.toml) and [toolbox.svg](docs/assets/toolbox.svg). The renderer expects an adjacent [rfs-brand](https://github.com/Real-Fruit-Snacks/rfs-brand) checkout at v3.3.2. Generate both animated SVGs, the reduced-motion PNGs and the social preview together. Its cover and icon tools have separate rendering dependencies. The offline kit checks existing files without the renderer.
 
 ```powershell
 python tools/cover.py
