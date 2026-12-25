@@ -450,6 +450,35 @@ if ($roots.Count -gt 0) {
         [IO.File]::Copy($source, $target, $true)
     }
 
+    # \\server\share, also written \??\UNC\server\share: opening one can offer your sign-in to that server.
+    # And C:name, which means another folder to Git than to this script.
+    $unsafePath = '^[\\/]{2}|^[\\/]\?\?[\\/]|^[a-z]:(?![\\/])'
+
+    function Test-LocalObject ([string] $Objects) {
+        # Git also looks for objects in the folders that info/alternates names, and in those they name.
+        $seen = @{}
+        $folders = [Collections.Generic.Stack[string]]::new()
+        $folders.Push($Objects)
+        while ($folders.Count) {
+            $folder = [IO.Path]::GetFullPath($folders.Pop())
+            if ($seen.ContainsKey($folder)) { continue }
+            if ($seen.Count -ge 100) { return $false }
+            $seen[$folder] = $true
+            $list = Join-Path $folder 'info/alternates'
+            if (-not (Test-Path -LiteralPath $list -PathType Leaf)) { continue }
+            # Fails on bytes that aren't UTF-8, because Git may read another name from them.
+            $text = [Text.UTF8Encoding]::new($false, $true).GetString([IO.File]::ReadAllBytes($list))
+            foreach ($line in $text -split '\r?\n') {
+                if (-not $line -or $line[0] -eq '#') { continue }
+                # An escape in a quoted name can hide a slash.
+                if ($line[0] -eq '"') { if ($line.Contains('\')) { return $false }; $line = $line.Trim('"') }
+                if ($line -match $unsafePath) { return $false }
+                $folders.Push([IO.Path]::Combine($folder, $line))
+            }
+        }
+        $true
+    }
+
     function Get-GitDetail ([string] $Folder) {
         # The config in a project's .git can name programs for Git to run: a file monitor, hooks,
         # filters, a signature checker, a fetch command, or another file that sets them. Unzipped
@@ -459,20 +488,24 @@ if ($roots.Count -gt 0) {
         $keep = 'core.repositoryformatversion', 'extensions.objectformat', 'extensions.refstorage', 'core.autocrlf',
             'core.eol', 'core.filemode', 'core.ignorecase', 'core.symlinks', 'core.precomposeunicode', 'status.showuntrackedfiles'
         $temp = Join-Path ([IO.Path]::GetTempPath()) "repo-digest-$([guid]::NewGuid())"
+        # A project on this computer has no reason to send Git to another one.
+        $stayLocal = $Folder -notmatch $unsafePath
         try {
             $gitDir = Join-Path $Folder '.git'
             if (Test-Path -LiteralPath $gitDir -PathType Leaf) {
                 # A linked worktree or a submodule. The file holds the path of its Git folder.
                 if ([IO.File]::ReadAllText($gitDir) -notmatch '^gitdir: ([^\r\n]+)') { return }
                 $gitDir = [IO.Path]::Combine($Folder, $Matches[1])
+                if ($stayLocal -and $gitDir -match $unsafePath) { return }
             }
             # A linked worktree has its own HEAD and index, and shares the rest.
             $shared = $gitDir
             $pointer = Join-Path $gitDir 'commondir'
             if (Test-Path -LiteralPath $pointer -PathType Leaf) { $shared = [IO.Path]::Combine($gitDir, [IO.File]::ReadAllText($pointer).Trim()) }
-            # A project on this computer has no reason to send Git to another one.
-            if ($Folder -notmatch '^[\\/]{2}' -and @($gitDir, $shared) -match '^[\\/]{2}') { return }
+            if ($stayLocal -and $shared -match $unsafePath) { return }
             if (-not (Test-Path -LiteralPath (Join-Path $gitDir 'HEAD') -PathType Leaf)) { return }
+            $objects = Join-Path $shared 'objects'
+            if ($stayLocal -and -not (Test-LocalObject $objects)) { return }
 
             foreach ($name in 'objects/info', 'refs') { New-Item -ItemType Directory -Path (Join-Path $temp $name) -Force | Out-Null }
             foreach ($name in 'HEAD', 'index') { Copy-GitFile -From $gitDir -To $temp -Name $name }
@@ -492,7 +525,6 @@ if ($roots.Count -gt 0) {
                 Copy-GitFile -From $shared -To $temp -Name $ref
             }
             $utf8 = [System.Text.UTF8Encoding]::new($false)
-            $objects = (Join-Path $shared 'objects')
             if ([IO.Path]::DirectorySeparatorChar -eq '\') { $objects = $objects.Replace('\', '/') }
             $objects = $objects.Replace('\', '\\').Replace('"', '\"').Replace("`n", '\n')
             [IO.File]::WriteAllText((Join-Path $temp 'objects/info/alternates'), "`"$objects`"`n", $utf8)
@@ -507,7 +539,8 @@ if ($roots.Count -gt 0) {
             foreach ($entry in ($listed.Out -join "`n") -split "`0") {
                 $key, $value = $entry -split "`n", 2
                 if ($key -ceq 'remote.origin.url' -and -not $remote) { $remote = $value }
-                if ($key -eq 'core.bare') { $bare = $value -in $null, 'true', 'yes', 'on', '1' }
+                # Git ignores core.bare in a linked worktree: it is about the folder the worktree shares.
+                if ($key -eq 'core.bare' -and $shared -eq $gitDir) { $bare = $value -in $null, 'true', 'yes', 'on', '1' }
                 # One plain word each, so a value cannot carry a second setting or a command.
                 if ($key -in $keep -and $value -match '\A\w+\z') {
                     $section, $variable = $key -split '\.', 2
