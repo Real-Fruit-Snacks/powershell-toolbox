@@ -41,3 +41,4 @@ python tools/check-art.py
 2. Run the checks on the intended commit. Run the **release** workflow on that same ref. It validates versions and builds both ZIPs with [build-dev-kit.ps1](tools/build-dev-kit.ps1). The offline jobs test fresh extractions with the package sources blocked.
 3. Review the workflow artifact and compare `SHA256SUMS.txt` with the ZIPs. Exercise an upgrade in a temporary folder. Review the source tree for accidental reports, local instructions, credentials and generated caches.
 4. The repository owner publishes the checked commit and the three files after the checks pass. Verify the downloads, README, Pages and social preview on GitHub.
+5. Run the **attest release** workflow with the new tag. It checks the published files against `SHA256SUMS.txt` and attests them. Confirm with `gh attestation verify powershell-toolbox-X.Y.Z-offline.zip --repo Real-Fruit-Snacks/powershell-toolbox`.
