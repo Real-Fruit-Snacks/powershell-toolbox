@@ -18,9 +18,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, shell: powershell }
-          - { os: windows-latest, shell: pwsh }
-          - { os: ubuntu-latest, shell: pwsh }
+          - { os: windows-latest, shell: powershell, modules: ~/Documents/WindowsPowerShell/Modules }
+          - { os: windows-latest, shell: pwsh, modules: ~/Documents/PowerShell/Modules }
+          - { os: ubuntu-latest, shell: pwsh, modules: ~/.local/share/powershell/Modules }
     defaults:
       run:
         shell: ${{ matrix.shell }}
@@ -30,7 +30,18 @@ jobs:
       - name: Versions
         run: $PSVersionTable | Format-Table -AutoSize | Out-String -Width 200
 
+      # A new version in tools/versions.psd1 changes the key, so it is installed once and then reused.
+      - name: Pester and PSScriptAnalyzer from an earlier run
+        id: modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ matrix.modules }}/Pester
+            ${{ matrix.modules }}/PSScriptAnalyzer
+          key: modules-${{ matrix.os }}-${{ matrix.shell }}-${{ hashFiles('tools/versions.psd1') }}
+
       - name: Install Pester and PSScriptAnalyzer
+        if: steps.modules.outputs.cache-hit != 'true'
         run: |
           # The PowerShell Gallery is flaky from hosted runners in two ways: a download fails
           # ("failed to download"), or the gallery was unreachable when PowerShellGet first
