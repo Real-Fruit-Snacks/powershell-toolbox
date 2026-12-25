@@ -355,6 +355,187 @@ Describe 'Get-RepoDigest' {
         }
     }
 
+    Context 'a project that names a network path' -Skip:($env:OS -ne 'Windows_NT' -or -not (Get-Command git -ErrorAction SilentlyContinue)) {
+        # The network path is this PC's own drive share, and Windows counts the files opened on it.
+        # Each control runs plain Git first, to prove that it goes there.
+        BeforeAll {
+            function Invoke-TestGit {
+                $ErrorActionPreference = 'Continue'
+                git -c user.name=Test -c user.email=test@example.invalid @args 2>$null
+            }
+            function New-TestRepo ([string] $Path) {
+                New-Item -ItemType Directory -Path $Path -Force | Out-Null
+                Invoke-TestGit init -q -b main $Path
+                Invoke-TestGit -C $Path config core.autocrlf false
+                [IO.File]::WriteAllText("$Path/a.txt", "one`n")
+                Invoke-TestGit -C $Path add .
+                Invoke-TestGit -C $Path commit -q -m 'First'
+            }
+            function Set-TestFile ([string] $Path, [string] $Text) {
+                New-Item -ItemType Directory -Path (Split-Path $Path -Parent) -Force | Out-Null
+                [IO.File]::WriteAllText($Path, $Text)
+            }
+            function Add-Submodule ([string] $Path, [string] $Name) {
+                $commit = Invoke-TestGit -C "$Path/$Name" rev-parse HEAD
+                Invoke-TestGit -C $Path update-index --add --cacheinfo "160000,$commit,$Name"
+                Invoke-TestGit -C $Path commit -q -m 'Add a submodule'
+            }
+            function Add-IndexName ([string] $Path, [string] $Name) {
+                # Git refuses to add such a name, so it takes the place of one as long. Git doesn't check the index's own checksum.
+                $plain = 'n' * $Name.Length
+                Invoke-TestGit -C $Path update-index --add --cacheinfo "100644,$(Invoke-TestGit -C $Path rev-parse HEAD:a.txt),$plain"
+                $latin = [Text.Encoding]::GetEncoding('iso-8859-1')
+                $index = $latin.GetString([IO.File]::ReadAllBytes("$Path/.git/index"))
+                [IO.File]::WriteAllBytes("$Path/.git/index", $latin.GetBytes($index.Replace($plain, $Name)))
+            }
+            function Remove-TestObject ([string] $Path) {
+                # The project's own objects are gone, so Git has to look where alternates points.
+                Get-ChildItem -LiteralPath "$Path/.git/objects" -Directory | Where-Object Name -Match '^..$' | Remove-Item -Recurse -Force
+            }
+            function Get-ShareOpen {
+                [long](Get-CimInstance Win32_PerfRawData_Counters_SMBServerShares -ErrorAction Stop | Where-Object Name -Like "*\$drive`$").TotalFileOpenCount
+            }
+            $farPath = Join-Path $TestDrive 'far'
+            New-TestRepo $farPath
+            [IO.File]::WriteAllText("$farPath/more.config", "[user]`n`tnickname = x`n")
+            $drive = $farPath.Substring(0, 1)
+            $far = "//127.0.0.1/$drive`$" + $farPath.Substring(2).Replace('\', '/')
+            $reachable = try { $null = Get-ShareOpen; [IO.Directory]::Exists($far) } catch { $false }
+        }
+
+        It 'does not open it for <Name>' -ForEach @(
+            @{ Name = 'a quoted alternates entry over two lines'; Details = 'none'; Setup = {
+                    Remove-TestObject $p
+                    Set-TestFile "$p/.git/objects/info/alternates" "`"x`n`" $far/.git/objects`n"
+                }
+            }
+            @{ Name = 'text after a quoted alternates entry'; Details = 'none'; Setup = {
+                    Remove-TestObject $p
+                    Set-TestFile "$p/.git/objects/info/alternates" "`"x`"y$far/.git/objects`n"
+                }
+            }
+            @{ Name = 'a relative alternates entry behind a junction'; Details = 'none'; Setup = {
+                    Remove-TestObject $p
+                    Remove-Item -LiteralPath "$p/.git/objects" -Recurse -Force
+                    Set-TestFile "$p/one/two/three/objects/info/alternates" "../../holder`n"
+                    Set-TestFile "$p/one/two/holder/info/alternates" "$far/.git/objects`n"
+                    New-Item -ItemType Junction -Path "$p/.git/objects" -Target (Join-Path $p 'one\two\three\objects') | Out-Null
+                }
+            }
+            @{ Name = 'a name in the index'; Details = 'unknown'; Setup = { Add-IndexName $p "$far/a.txt" } }
+            @{ Name = 'a name in the index, with backslashes'; Details = 'unknown'; Setup = { Add-IndexName $p "$far/a.txt".Replace('/', '\') } }
+            @{ Name = 'the .git file of a submodule'; Details = '0'; Setup = {
+                    New-TestRepo "$p/inner"
+                    Add-Submodule $p inner
+                    Remove-Item -LiteralPath "$p/inner/.git" -Recurse -Force
+                    Set-TestFile "$p/inner/.git" "gitdir: $far/.git`n"
+                }
+            }
+            @{ Name = 'the commondir of a submodule'; Details = '0'; Setup = {
+                    New-TestRepo "$p/inner"
+                    Add-Submodule $p inner
+                    Set-TestFile "$p/inner/.git/commondir" "$far/.git`n"
+                }
+            }
+            @{ Name = 'a submodule in an ignored folder'; Details = '0'; Setup = {
+                    New-TestRepo "$p/inner"
+                    Add-Submodule $p inner
+                    Set-TestFile "$p/.git/info/exclude" "inner`n"
+                    Set-TestFile "$p/inner/.git/commondir" "$far/.git`n"
+                }
+            }
+            @{ Name = 'the settings of a submodule'; Details = '0'; Setup = {
+                    New-TestRepo "$p/inner"
+                    Add-Submodule $p inner
+                    Invoke-TestGit config --file "$p/inner/.git/config" include.path "$far/more.config"
+                }
+            }
+            @{ Name = 'a repository in a subfolder'; Details = '1'; Setup = {
+                    New-TestRepo "$p/x/y/inner"
+                    Set-TestFile "$p/x/y/inner/.git/commondir" "$far/.git`n"
+                }
+            }
+            @{ Name = 'a repository in a subfolder whose .git file leads to another folder'; Details = '1'; Setup = {
+                    New-TestRepo "$p/inner"
+                    Move-Item -LiteralPath "$p/inner/.git" "$p/.git/hop"
+                    Set-TestFile "$p/inner/.git" "gitdir: ../.git/hop`n"
+                    Set-TestFile "$p/.git/hop/commondir" "$far/.git`n"
+                }
+            }
+            @{ Name = 'a repository behind a junction'; Details = '1'; Setup = {
+                    New-TestRepo "$aside/inner"
+                    Set-TestFile "$aside/inner/.git/commondir" "$far/.git`n"
+                    New-Item -ItemType Junction -Path "$p/link" -Target $aside | Out-Null
+                }
+            }
+            @{ Name = 'a tracked file that became a repository'; Details = 'unknown'; Setup = {
+                    Invoke-TestGit -C $p rm -q --cached a.txt
+                    Add-IndexName $p thing
+                    New-TestRepo "$p/thing"
+                    Set-TestFile "$p/thing/.git/commondir" "$far/.git`n"
+                }
+            }
+            @{ Name = 'an ignored repository that the index names in capitals'; Details = 'unknown'; Setup = {
+                    Add-IndexName $p THING
+                    New-TestRepo "$p/thing"
+                    Set-TestFile "$p/.git/info/exclude" "thing`n"
+                    Set-TestFile "$p/thing/.git/commondir" "$far/.git`n"
+                }
+            }
+            @{ Name = 'an ignored repository that the index names by a detour'; Details = 'unknown'; Setup = {
+                    Add-IndexName $p 'x/../thing'
+                    New-TestRepo "$p/thing"
+                    Set-TestFile "$p/.git/info/exclude" "thing`n"
+                    Set-TestFile "$p/thing/.git/commondir" "$far/.git`n"
+                }
+            }
+        ) {
+            if (-not $reachable) { Set-ItResult -Skipped -Because "the share $drive`$ of this PC cannot be opened or counted"; return }
+            $root = Join-Path $TestDrive "net $([guid]::NewGuid())"
+            $aside = "$root-aside"
+            $p = Join-Path $root 'project'
+            New-TestRepo $p
+            . $Setup
+
+            $before = Get-ShareOpen
+            Invoke-TestGit -C $p status --porcelain --ignore-submodules=all | Out-Null
+            Invoke-TestGit -C $p log -1 | Out-Null
+            (Get-ShareOpen) - $before | Should -BeGreaterThan 0 -Because 'plain git has to open the share'
+
+            # Something else on the PC may use the share at the same time, but not three times in a row.
+            foreach ($try in 1..3) {
+                $before = Get-ShareOpen
+                & $script -LocalRoot $root -OutFile $out 6>$null
+                $opened = (Get-ShareOpen) - $before
+                if (-not $opened) { break }
+            }
+            $opened | Should -Be 0 -Because 'the digest must not go where a project points'
+            $digest = [IO.File]::ReadAllText($out)
+            $digest | Should -Match '### project'
+            if ($Details -eq 'none') { $digest | Should -Not -Match '- Branch:' }
+            else { $digest | Should -Match "- Branch: main \| Commits: \d \| Uncommitted changes: $Details" }
+        }
+
+        It 'reads no Git details through a junction at <Name>' -ForEach @(@{ Name = '.git' }, @{ Name = '.git/refs' }, @{ Name = '.git/objects/pack' }) {
+            $root = Join-Path $TestDrive "links $([guid]::NewGuid())"
+            $p = Join-Path $root 'project'
+            New-TestRepo $p
+            Move-Item -LiteralPath "$p/$Name" "$root-real"
+            New-Item -ItemType Junction -Path "$p/$Name" -Target "$root-real" | Out-Null
+            & $script -LocalRoot $root -OutFile $out 6>$null
+            [IO.File]::ReadAllText($out) | Should -Not -Match '- Branch:'
+        }
+
+        It 'reads a project below a junction of your own' {
+            $real = Join-Path $TestDrive 'moved-projects'
+            New-TestRepo "$real/project"
+            [IO.File]::WriteAllText("$real/project/new.txt", "x`n")
+            New-Item -ItemType Junction -Path (Join-Path $TestDrive 'my-projects') -Target $real | Out-Null
+            & $script -LocalRoot (Join-Path $TestDrive 'my-projects') -OutFile $out 6>$null
+            [IO.File]::ReadAllText($out) | Should -Match '- Branch: main \| Commits: 1 \| Uncommitted changes: 1'
+        }
+    }
+
     Context 'Git details' -Skip:(-not (Get-Command git -ErrorAction SilentlyContinue)) {
         BeforeAll {
             function Invoke-TestGit {
@@ -387,6 +568,67 @@ Describe 'Get-RepoDigest' {
                     param($p)
                     Invoke-TestGit -C $p config core.autocrlf true
                     [IO.File]::WriteAllText("$p/a.txt", "one`r`ntwo`r`n")
+                }
+            }
+            @{ Name = 'a submodule with changes and an empty one'; Setup = {
+                    param($p)
+                    foreach ($f in 'inner', 'other') { Invoke-TestGit clone -q $p "$p/$f"; Invoke-TestGit -C $p update-index --add --cacheinfo "160000,$(Invoke-TestGit -C $p rev-parse HEAD),$f" }
+                    Invoke-TestGit -C $p commit -q --amend --no-edit
+                    Remove-Item -LiteralPath "$p/other" -Recurse -Force
+                    New-Item -ItemType Directory -Path "$p/other" | Out-Null
+                    [IO.File]::WriteAllText("$p/new.txt", "x`n")
+                }
+            }
+            @{ Name = 'a merge conflict in a submodule'; Setup = {
+                    param($p)
+                    $commits = @(Invoke-TestGit -C $p rev-list HEAD)
+                    foreach ($i in 0, 1) {
+                        Invoke-TestGit -C $p checkout -q -b "side$i" main
+                        Invoke-TestGit -C $p update-index --add --cacheinfo "160000,$($commits[$i]),inner"
+                        Invoke-TestGit -C $p commit -q -m "Side $i"
+                    }
+                    Invoke-TestGit -C $p merge -q side0 | Out-Null
+                    Invoke-TestGit -C $p reset -q --soft side1
+                    # Commits must stay at 2, so the branches end where they began.
+                    Invoke-TestGit -C $p update-ref HEAD main
+                }
+            }
+            @{ Name = 'copies of repositories in new, tracked and ignored folders'; Setup = {
+                    param($p)
+                    New-Item -ItemType Directory -Path "$p/tracked/deep" -Force | Out-Null
+                    [IO.File]::WriteAllText("$p/tracked/deep/t.txt", "x`n")
+                    [IO.File]::WriteAllText("$p/.gitignore", "skip/`n*.log`n")
+                    Invoke-TestGit -C $p add .
+                    $names = 'plain', 'with space', "caf$([char]0xe9) [x]", 'tracked/deep/inner', 'only/this', 'both/this', 'many/one', 'many/two', 'skip/this', 'far/down/below/this', "m$([char]0xe9)l/this"
+                    foreach ($f in $names) { Invoke-TestGit clone -q $p "$p/$f" }
+                    foreach ($f in "m$([char]0xe9)l/new.txt", 'both/new.txt', 'tracked/new.txt', 'only/x.log') { [IO.File]::WriteAllText("$p/$f", "x`n") }
+                }
+            }
+            @{ Name = 'a copy of a repository, every new file listed'; Setup = {
+                    param($p)
+                    Invoke-TestGit -C $p config status.showUntrackedFiles all
+                    foreach ($f in 'new/one', 'new/two') { Invoke-TestGit clone -q $p "$p/$f" }
+                    foreach ($f in 'new/x.txt', 'new/y.txt') { [IO.File]::WriteAllText("$p/$f", "x`n") }
+                }
+            }
+            @{ Name = 'a copy of a repository, no new files listed'; Setup = {
+                    param($p)
+                    Invoke-TestGit -C $p config status.showUntrackedFiles no
+                    Invoke-TestGit clone -q $p "$p/new"
+                    [IO.File]::WriteAllText("$p/a.txt", "changed`n")
+                }
+            }
+            @{ Name = 'a worktree inside the project'; Setup = {
+                    param($p)
+                    Invoke-TestGit -C $p worktree add -q -b side "$p/trees/side"
+                    [IO.File]::WriteAllText("$p/trees/side/a.txt", "changed`n")
+                }
+            }
+            @{ Name = 'a tracked file replaced by a folder'; Setup = {
+                    param($p)
+                    Remove-Item -LiteralPath "$p/a.txt"
+                    New-Item -ItemType Directory -Path "$p/a.txt" | Out-Null
+                    [IO.File]::WriteAllText("$p/a.txt/new.txt", "x`n")
                 }
             }
             @{ Name = 'a split index'; Setup = { param($p) Invoke-TestGit -C $p update-index --split-index; [IO.File]::WriteAllText("$p/new.txt", "x`n") } }
