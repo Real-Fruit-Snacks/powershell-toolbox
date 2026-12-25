@@ -13,6 +13,12 @@ treats every top-level directory under each root as a project and records git
 info (remote, branch, commit count, uncommitted files), manifests, a file-type
 count and the README.
 
+A downloaded project can name network paths for Git to open, and that can offer
+your Windows sign-in to another server. On Windows such a project is listed
+without Git info, or with "unknown" uncommitted changes. Two cases are not covered:
+a project that is itself on a network share, and a path on a drive letter that you
+connected to a share.
+
 .PARAMETER GitHub
 Include GitHub repos. Needs gh, logged in with `gh auth login`.
 
@@ -424,7 +430,7 @@ if ($roots.Count -gt 0) {
         }
     }
 
-    function Invoke-Git ([string[]] $Arguments) {
+    function Invoke-Git ([string[]] $Arguments, [string] $InputText) {
         # Git's output, read as UTF-8, or nothing when the command fails. 'Continue' so git's
         # stderr (no commits yet) is dropped, not thrown, on 5.1.
         $ErrorActionPreference = 'Continue'
@@ -434,49 +440,191 @@ if ($roots.Count -gt 0) {
                 $savedEncoding = [Console]::OutputEncoding
                 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
             } catch { $savedEncoding = $null }
-            $text = @(& git @Arguments 2>$null)
-            [pscustomobject]@{ Out = $text; Ok = $LASTEXITCODE -eq 0 }
+            $text = @(if ($InputText) { $InputText | & git @Arguments 2>$null } else { & git @Arguments 2>$null })
+            [pscustomobject]@{ Out = $text; Ok = $LASTEXITCODE -eq 0; Utf8 = [bool]$savedEncoding }
         } finally {
             if ($savedEncoding) { [Console]::OutputEncoding = $savedEncoding }
         }
     }
 
-    function Copy-GitFile ([string] $From, [string] $To, [string] $Name) {
+    # A project can name folders for Git to open, also on another computer, and opening one there can offer
+    # it your Windows sign-in. So three rules, instead of reading every name the way Git would:
+    # 1. Git is only sent to plain local names, never through a link. Otherwise there are no Git details.
+    # 2. Git never looks into a repository below the project. Get-ChangeCount leaves those folders out.
+    # 3. Git doesn't compare files when the index holds a name that Git for Windows wouldn't write.
+    $onWindows = $env:OS -eq 'Windows_NT'
+    # \\server\share, \??\UNC\server\share, and C:name, which depends on the current folder.
+    $unsafeName = '^[\\/]{2}|^[\\/]\?\?[\\/]|^[a-z]:(?![\\/])'
+    # On Windows a full name starts with a drive.
+    if ($onWindows) { $unsafeName += '|^[\\/]' }
+    $plainFolders = [Collections.Generic.HashSet[string]]::new()
+
+    function Resolve-GitPath ([string] $From, [string] $Name, [string] $Project) {
+        # The full path of what a Git file names. Fails for a name that breaks rule 1.
+        $path = [IO.Path]::Combine($From, $Name)
+        # A project that is itself on a network share is read as it is.
+        if ($Project -match $unsafeName) { return $path }
+        if ($path -match $unsafeName) { throw "$From names $Name" }
+        if (-not $onWindows) { return $path }
+        $path = [IO.Path]::GetFullPath($path)
+        $folders = [Collections.Generic.Stack[string]]::new()
+        for ($at = $path; $at -and -not $plainFolders.Contains($at); $at = [IO.Path]::GetDirectoryName($at)) { $folders.Push($at) }
+        # From the drive down, so that nothing behind a link is opened.
+        foreach ($at in $folders) {
+            # Links on the way to the project are your own.
+            if ("$Project\".StartsWith($at.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $attributes = [int][IO.FileInfo]::new($at).Attributes
+            if ($attributes -eq -1) { break }
+            if ($attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$at is a link" }
+            [void]$plainFolders.Add($at)
+        }
+        $path
+    }
+
+    function Copy-GitFile ([string] $From, [string] $To, [string] $Name, [string] $Project) {
         # File.Copy keeps the index's time, which Git compares with the project's files.
-        $source = Join-Path $From $Name
+        $source = Resolve-GitPath $From $Name -Project $Project
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { return }
         $target = Join-Path $To $Name
         New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force | Out-Null
         [IO.File]::Copy($source, $target, $true)
     }
 
-    # \\server\share, also written \??\UNC\server\share: opening one can offer your sign-in to that server.
-    # And C:name, which means another folder to Git than to this script.
-    $unsafePath = '^[\\/]{2}|^[\\/]\?\?[\\/]|^[a-z]:(?![\\/])'
-
-    function Test-LocalObject ([string] $Objects) {
+    function Assert-LocalObject ([string] $Objects, [string] $Project) {
         # Git also looks for objects in the folders that info/alternates names, and in those they name.
+        # Fails if one of them breaks rule 1.
+        if ($Project -match $unsafeName) { return }
         $seen = @{}
         $folders = [Collections.Generic.Stack[string]]::new()
         $folders.Push($Objects)
         while ($folders.Count) {
-            $folder = [IO.Path]::GetFullPath($folders.Pop())
+            $folder = $folders.Pop()
             if ($seen.ContainsKey($folder)) { continue }
-            if ($seen.Count -ge 100) { return $false }
+            if ($seen.Count -ge 100) { throw 'Too many object folders' }
             $seen[$folder] = $true
+            if (-not (Test-Path -LiteralPath $folder -PathType Container)) { continue }
+            $inside = [Collections.Generic.Stack[IO.DirectoryInfo]]::new()
+            if ($onWindows) { $inside.Push([IO.DirectoryInfo]::new($folder)) }
+            while ($inside.Count) {
+                foreach ($child in $inside.Pop().GetFileSystemInfos()) {
+                    if ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$child is a link" }
+                    if ($child.Attributes -band [IO.FileAttributes]::Directory) { $inside.Push($child) }
+                }
+            }
             $list = Join-Path $folder 'info/alternates'
             if (-not (Test-Path -LiteralPath $list -PathType Leaf)) { continue }
-            # Fails on bytes that aren't UTF-8, because Git may read another name from them.
+            # Only lines that can be read in one way: a comment, a name, or a name in quotes without
+            # escapes. Bytes that aren't UTF-8 fail too.
             $text = [Text.UTF8Encoding]::new($false, $true).GetString([IO.File]::ReadAllBytes($list))
-            foreach ($line in $text -split '\r?\n') {
-                if (-not $line -or $line[0] -eq '#') { continue }
-                # An escape in a quoted name can hide a slash.
-                if ($line[0] -eq '"') { if ($line.Contains('\')) { return $false }; $line = $line.Trim('"') }
-                if ($line -match $unsafePath) { return $false }
-                $folders.Push([IO.Path]::Combine($folder, $line))
+            foreach ($line in $text -split '\n') {
+                if ($line -notmatch '\A(?:#.*|"(?<name>[^"\\\x00-\x1f]*)"|(?<name>[^"\x00-\x1f]*))\z') { throw "$list is unusual" }
+                $name = $Matches['name']
+                if (-not $name) { continue }
+                # Git starts a relative name from the folder's real place, which a link of yours can move.
+                if ($onWindows -and $name -notmatch '^[a-z]:' -and (Test-LinkAbove $folder)) { throw "$list is behind a link" }
+                $folders.Push((Resolve-GitPath $folder $name -Project $Project))
             }
         }
-        $true
+    }
+
+    function Test-LinkAbove ([string] $Path) {
+        for ($at = $Path; $at; $at = [IO.Path]::GetDirectoryName($at)) {
+            if ([IO.FileInfo]::new($at).Attributes -band [IO.FileAttributes]::ReparsePoint) { return $true }
+        }
+        $false
+    }
+
+    function Get-ChangeCount ([string] $Project, [string[]] $Base) {
+        # The number of lines `git status` prints, or 'unknown'.
+        $Base = @('-C', $Project) + $Base
+        $status = $Base + '-c', 'core.quotepath=false', 'status', '--porcelain', '--ignore-submodules=all'
+        if (-not $onWindows -or $Project -match $unsafeName) {
+            $lines = Invoke-Git $status
+            return $(if ($lines.Ok) { $lines.Out.Count } else { 'unknown' })
+        }
+        [void](Resolve-GitPath $Project '.gitmodules' -Project $Project)
+
+        # Even with --ignore-submodules, status opens what the .git in a subfolder names. It doesn't look
+        # at folders that a pathspec leaves out, so those are found here first: submodules from the index,
+        # and other repositories and links in the folders where status looks for new files.
+        $index = Invoke-Git ($Base + 'ls-files', '--stage', '-z')
+        $text = $index.Out -join "`n"
+        # Names can only be compared when they were read as UTF-8.
+        if (-not $index.Ok -or -not $index.Utf8) { return 'unknown' }
+        # Rule 3. Such a name can start with \\server, or be another way to write the name of a folder:
+        # \ : ~1 .. // and a dot or space at the end.
+        if ($text -match '[\\:\x01-\x08\x0a-\x1f\uFFFD]|~\d|[\t/](?:\.{0,2}|[^/\0]*[. ])[/\0]') { return 'unknown' }
+        $tracked = [Collections.Generic.HashSet[string]]::new()
+        $known = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $skip = [Collections.Generic.HashSet[string]]::new()
+        $count = [Collections.Generic.HashSet[string]]::new()
+        foreach ($entry in $text.Split([char[]]"`0", [StringSplitOptions]::RemoveEmptyEntries)) {
+            $tab = $entry.IndexOf("`t")
+            $name = $entry.Substring($tab + 1)
+            [void]$known.Add($name)
+            if ($entry.StartsWith('160000')) {
+                [void]$skip.Add($name)
+                # Status prints a line for a submodule with a merge conflict.
+                if ($entry[$tab - 1] -ne '0') { [void]$count.Add("conflict $name") }
+            }
+            while (($end = $name.LastIndexOf('/')) -gt 0) {
+                $name = $name.Substring(0, $end)
+                if (-not $tracked.Add($name)) { break }
+                [void]$known.Add($name)
+            }
+        }
+        $new = [Collections.Generic.List[string]]::new()
+        $level = @('')
+        while ($level.Count) {
+            $next = [Collections.Generic.List[string]]::new()
+            $ask = @{}
+            foreach ($folder in $level) {
+                foreach ($child in [IO.DirectoryInfo]::new("$Project\$folder").GetDirectories()) {
+                    $name = $folder + $child.Name
+                    if ($child.Name -eq '.git' -or $skip.Contains($name)) { continue }
+                    $link = [bool]($child.Attributes -band [IO.FileAttributes]::ReparsePoint)
+                    # Git goes on into a folder with tracked files without a look at its .git.
+                    if ($tracked.Contains($name)) {
+                        if ($link) { return 'unknown' }
+                        $next.Add("$name/")
+                        continue
+                    }
+                    $stop = $link -or [IO.Directory]::Exists("$Project\$name\.git") -or [IO.File]::Exists("$Project\$name\.git")
+                    # A tracked file that became a folder, or the same name in other capitals.
+                    if ($known.Contains($name)) { if ($stop) { return 'unknown' }; $next.Add("$name/") }
+                    else { $ask[$name] = $stop }
+                }
+            }
+            if ($ask.Count) {
+                $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+                # One text with \0 between the names, because PowerShell ends every line with \r\n. The dot is
+                # there for a byte order mark that Windows PowerShell may put in front.
+                $names = (@('.') + $ask.Keys + '') -join "`0"
+                $ignored = (Invoke-Git ($Base + 'check-ignore', '-z', '--stdin') $names).Out -join "`n" -split "`0"
+                foreach ($name in $ask.Keys) {
+                    if ($name -cin $ignored) { continue }
+                    if ($ask[$name]) { $new.Add($name) } else { $next.Add("$name/") }
+                }
+            }
+            $level = $next
+        }
+        foreach ($name in $new) { [void]$skip.Add($name) }
+        if ($skip.Count) { $status += @('--', ':/') + @($skip | ForEach-Object { ":(top,literal,exclude)$_" }) }
+        # Windows takes 32,767 characters.
+        if (($status -join '   ').Length -gt 30000) { return 'unknown' }
+        $lines = Invoke-Git $status
+        if (-not $lines.Ok) { return 'unknown' }
+        foreach ($line in $lines.Out) { [void]$count.Add($line.Replace('"', '')) }
+        # Status would have printed one line for a new repository, or for the new folder it is in.
+        $show = if ($new.Count) { (Invoke-Git ($Base + 'config', '--get', 'status.showUntrackedFiles')).Out -join '' }
+        if ($show -in 'no', 'false', 'off', '0') { $new.Clear() }
+        foreach ($name in $new) {
+            if ($show -ne 'all') {
+                while (($end = $name.LastIndexOf('/')) -gt 0 -and -not $tracked.Contains($name.Substring(0, $end))) { $name = $name.Substring(0, $end) }
+            }
+            [void]$count.Add("?? $name/")
+        }
+        $count.Count
     }
 
     function Get-GitDetail ([string] $Folder) {
@@ -488,32 +636,29 @@ if ($roots.Count -gt 0) {
         $keep = 'core.repositoryformatversion', 'extensions.objectformat', 'extensions.refstorage', 'core.autocrlf',
             'core.eol', 'core.filemode', 'core.ignorecase', 'core.symlinks', 'core.precomposeunicode', 'status.showuntrackedfiles'
         $temp = Join-Path ([IO.Path]::GetTempPath()) "repo-digest-$([guid]::NewGuid())"
-        # A project on this computer has no reason to send Git to another one.
-        $stayLocal = $Folder -notmatch $unsafePath
+        $plainFolders.Clear()
         try {
-            $gitDir = Join-Path $Folder '.git'
+            $gitDir = Resolve-GitPath $Folder '.git' -Project $Folder
             if (Test-Path -LiteralPath $gitDir -PathType Leaf) {
                 # A linked worktree or a submodule. The file holds the path of its Git folder.
                 if ([IO.File]::ReadAllText($gitDir) -notmatch '^gitdir: ([^\r\n]+)') { return }
-                $gitDir = [IO.Path]::Combine($Folder, $Matches[1])
-                if ($stayLocal -and $gitDir -match $unsafePath) { return }
+                $gitDir = Resolve-GitPath $Folder $Matches[1] -Project $Folder
             }
             # A linked worktree has its own HEAD and index, and shares the rest.
             $shared = $gitDir
-            $pointer = Join-Path $gitDir 'commondir'
-            if (Test-Path -LiteralPath $pointer -PathType Leaf) { $shared = [IO.Path]::Combine($gitDir, [IO.File]::ReadAllText($pointer).Trim()) }
-            if ($stayLocal -and $shared -match $unsafePath) { return }
-            if (-not (Test-Path -LiteralPath (Join-Path $gitDir 'HEAD') -PathType Leaf)) { return }
-            $objects = Join-Path $shared 'objects'
-            if ($stayLocal -and -not (Test-LocalObject $objects)) { return }
+            $pointer = Resolve-GitPath $gitDir 'commondir' -Project $Folder
+            if (Test-Path -LiteralPath $pointer -PathType Leaf) { $shared = Resolve-GitPath $gitDir ([IO.File]::ReadAllText($pointer).Trim()) -Project $Folder }
+            if (-not (Test-Path -LiteralPath (Resolve-GitPath $gitDir 'HEAD' -Project $Folder) -PathType Leaf)) { return }
+            $objects = Resolve-GitPath $shared 'objects' -Project $Folder
+            Assert-LocalObject $objects $Folder
 
             foreach ($name in 'objects/info', 'refs') { New-Item -ItemType Directory -Path (Join-Path $temp $name) -Force | Out-Null }
-            foreach ($name in 'HEAD', 'index') { Copy-GitFile -From $gitDir -To $temp -Name $name }
-            Get-ChildItem -LiteralPath $gitDir -Filter 'sharedindex.*' -File -Force | ForEach-Object { Copy-GitFile -From $gitDir -To $temp -Name $_.Name }
-            foreach ($name in 'packed-refs', 'shallow', 'info/exclude', 'info/attributes') { Copy-GitFile -From $shared -To $temp -Name $name }
-            $tables = Join-Path $shared 'reftable'
+            foreach ($name in 'HEAD', 'index') { Copy-GitFile $gitDir $temp -Name $name -Project $Folder }
+            Get-ChildItem -LiteralPath $gitDir -Filter 'sharedindex.*' -File -Force | ForEach-Object { Copy-GitFile $gitDir $temp -Name $_.Name -Project $Folder }
+            foreach ($name in 'packed-refs', 'shallow', 'info/exclude', 'info/attributes') { Copy-GitFile $shared $temp -Name $name -Project $Folder }
+            $tables = Resolve-GitPath $shared 'reftable' -Project $Folder
             if (Test-Path -LiteralPath $tables -PathType Container) {
-                Get-ChildItem -LiteralPath $tables -File -Force | ForEach-Object { Copy-GitFile -From $shared -To $temp -Name "reftable/$($_.Name)" }
+                Get-ChildItem -LiteralPath $tables -File -Force | ForEach-Object { Copy-GitFile $shared $temp -Name "reftable/$($_.Name)" -Project $Folder }
             }
             # The branch HEAD names, which may name another one.
             $ref = 'HEAD'
@@ -522,7 +667,7 @@ if ($roots.Count -gt 0) {
                 if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { break }
                 if ([IO.File]::ReadAllText($file) -notmatch '^ref: (refs/[^\s~^:?*\[\\]+)\s*$' -or $Matches[1] -match '\.\.') { break }
                 $ref = $Matches[1]
-                Copy-GitFile -From $shared -To $temp -Name $ref
+                Copy-GitFile $shared $temp -Name $ref -Project $Folder
             }
             $utf8 = [System.Text.UTF8Encoding]::new($false)
             if ([IO.Path]::DirectorySeparatorChar -eq '\') { $objects = $objects.Replace('\', '/') }
@@ -532,7 +677,7 @@ if ($roots.Count -gt 0) {
             # `git config --file` only prints a file's settings, and leaves out those it includes.
             $config = Join-Path $temp 'config'
             [IO.File]::WriteAllText($config, "[core]`n`tbare = false`n", $utf8)
-            $listed = Invoke-Git @("--git-dir=$temp", 'config', '--file', (Join-Path $shared 'config'), '--no-includes', '--null', '--list')
+            $listed = Invoke-Git @("--git-dir=$temp", 'config', '--file', (Resolve-GitPath $shared 'config' -Project $Folder), '--no-includes', '--null', '--list')
             $remote = $null
             $bare = $false
             $settings = ''
@@ -553,13 +698,12 @@ if ($roots.Count -gt 0) {
 
             # --no-optional-locks: status leaves the index alone. Submodules bring settings of their own, so they stay shut.
             $base = "--git-dir=$temp", "--work-tree=$Folder", '--no-pager', '--no-optional-locks'
-            $status = if (-not $bare) { Invoke-Git ($base + 'status', '--porcelain', '--ignore-submodules=all') }
             [pscustomobject]@{
                 Remote  = $remote
                 Branch  = (Invoke-Git ($base + 'rev-parse', '--abbrev-ref', 'HEAD')).Out -join ''
                 Last    = (Invoke-Git ($base + 'log', '-1', '--no-show-signature', '--format=%ci %s')).Out -join ''
                 Commits = (Invoke-Git ($base + 'rev-list', '--count', 'HEAD')).Out -join ''
-                Changes = if ($status -and $status.Ok) { $status.Out.Count } else { 'unknown' }
+                Changes = if ($bare) { 'unknown' } else { try { Get-ChangeCount $Folder $base } catch { Write-Verbose "No count for ${Folder}: $_"; 'unknown' } }
             }
         } catch {
             Write-Verbose "No Git details for ${Folder}: $_"
