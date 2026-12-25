@@ -10,10 +10,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to a branch or pull request replaces the run in progress. main and releases always finish.
+# A newer push to a branch or pull request replaces the run in progress. On main and for a release
+# each run has a group of its own, so all of them finish.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   changes:
@@ -24,14 +25,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      # The script tests read no page art or styling. If only those changed, the art check is enough.
+      # The script tests read no page art or styling. If a branch changes only those, the art check is
+      # enough. It is compared with main, not with the push before: that run may have failed or been
+      # replaced. main and releases are always tested.
       - name: Did anything the script tests read change?
         id: filter
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
         run: |
           scripts=true
-          if changed=$(git diff --name-only "$BASE...HEAD") && [ -n "$changed" ]; then
+          if [ "$GITHUB_REF" != refs/heads/main ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] &&
+            changed=$(git diff --name-only "$BASE...HEAD") && [ -n "$changed" ]; then
             echo "$changed"
             grep -qvE '^docs/(assets|fonts)/|^docs/[^/]+\.(css|ico|js|png|svg|webmanifest)$' <<< "$changed" || scripts=false
           fi
