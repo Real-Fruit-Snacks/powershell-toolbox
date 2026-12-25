@@ -52,6 +52,7 @@ The default table adapts to terminal width. `-Json` is a shortcut for `-Format J
 
 - `-SummaryOnly` lists GitHub metadata and local project names. It skips README requests, Git history and local file scans. Even a summary may contain private names or descriptions.
 - A full digest can include README excerpts, paths, remotes and commit messages. Check the file before sharing. Each README is limited to 8,000 characters by default.
+- Git details come from each project's history and files, not its Git settings, so scanning an unzipped project doesn't run the programs those settings name. Changes inside submodules aren't counted.
 - The GitHub digest requests up to 1,000 repositories. It skips forks and archived projects unless you add `-IncludeForks` or `-IncludeArchived`. A full report fetches the file list and README for each project, so large accounts may hit service limits.
 - Read warnings in the terminal and the report. A failed request leaves a note. An unavailable README with a 404 response is treated as missing.
 

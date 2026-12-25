@@ -174,6 +174,301 @@ Describe 'Get-RepoDigest' {
         }
     }
 
+    Context 'a scanned folder that sets programs for Git to run' -Skip:(-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        # Every trap only creates a marker file. Each control runs plain Git first, to prove the
+        # trap works, so a digest that leaves no marker means something.
+        BeforeAll {
+            function Invoke-TestGit {
+                # Drops stderr without failing on Windows PowerShell 5.1.
+                $ErrorActionPreference = 'Continue'
+                git @args 2>$null
+            }
+            function New-TrapRepo ([string] $Name) {
+                $base = Join-Path $TestDrive "trap-$Name"
+                $path = Join-Path $base 'project'
+                New-Item -ItemType Directory -Path $path -Force | Out-Null
+                Invoke-TestGit init -q -b main $path
+                [IO.File]::WriteAllText((Join-Path $path 'notes.txt'), "one`n")
+                Invoke-TestGit -C $path add notes.txt
+                Invoke-TestGit -C $path -c user.name=Test -c user.email=test@example.invalid commit -q -m 'First commit'
+                # Same content, new time: Git has to read the file again.
+                (Get-Item -LiteralPath (Join-Path $path 'notes.txt')).LastWriteTimeUtc = [datetime]'2026-01-01'
+                [pscustomobject]@{
+                    Root   = $base
+                    Path   = $path
+                    Git    = Join-Path $path '.git'
+                    Config = Join-Path (Join-Path $path '.git') 'config'
+                    Marker = (Join-Path $base 'marker').Replace('\', '/')
+                }
+            }
+            function Set-TestConfig ([string] $File, [string] $Name, [string] $Value) {
+                Invoke-TestGit config --file $File $Name $Value
+            }
+            function New-MarkerScript ([string] $Path, [string] $Marker) {
+                [IO.File]::WriteAllText($Path, "#!/bin/sh`necho ran > '$Marker'`n")
+                if ($env:OS -ne 'Windows_NT') { chmod +x $Path }
+            }
+            function Assert-TrapWorks ($Repo, [string[]] $Command) {
+                Invoke-TestGit -C $Repo.Path @Command | Out-Null
+                Test-Path -LiteralPath $Repo.Marker | Should -BeTrue -Because "plain git $Command has to set off the trap"
+                Remove-Item -LiteralPath $Repo.Marker
+                (Get-Item -LiteralPath (Join-Path $Repo.Path 'notes.txt')).LastWriteTimeUtc = [datetime]'2026-01-02'
+            }
+            function Get-TrapDigest ($Repo) {
+                & $script -LocalRoot $Repo.Root -OutFile $out 6>$null
+                Test-Path -LiteralPath $Repo.Marker | Should -BeFalse -Because 'the digest must not run what a scanned folder asks for'
+                [IO.File]::ReadAllText($out)
+            }
+        }
+
+        It 'ignores core.fsmonitor' {
+            $repo = New-TrapRepo 'fsmonitor'
+            Set-TestConfig $repo.Config core.fsmonitor "echo ran > '$($repo.Marker)' #"
+            Assert-TrapWorks $repo status
+            Get-TrapDigest $repo | Should -Match '- Branch: main \| Commits: 1 \| Uncommitted changes: 0'
+        }
+
+        It 'ignores settings from an included file' {
+            $repo = New-TrapRepo 'include'
+            Set-TestConfig (Join-Path $repo.Git 'more') core.fsmonitor "echo ran > '$($repo.Marker)' #"
+            Set-TestConfig $repo.Config include.path more
+            Assert-TrapWorks $repo status
+            Get-TrapDigest $repo | Should -Match 'Commits: 1 \| Uncommitted changes: 0'
+        }
+
+        It 'ignores settings from config.worktree' {
+            $repo = New-TrapRepo 'worktree-config'
+            Set-TestConfig $repo.Config core.repositoryformatversion 1
+            Set-TestConfig $repo.Config extensions.worktreeConfig true
+            Set-TestConfig (Join-Path $repo.Git 'config.worktree') core.fsmonitor "echo ran > '$($repo.Marker)' #"
+            Assert-TrapWorks $repo status
+            Get-TrapDigest $repo | Should -Match 'Commits: 1 \| Uncommitted changes: 0'
+        }
+
+        It 'ignores a <Kind> filter' -ForEach @(@{ Kind = 'clean' }, @{ Kind = 'process' }) {
+            $repo = New-TrapRepo "filter-$Kind"
+            [IO.File]::WriteAllText((Join-Path (Join-Path $repo.Git 'info') 'attributes'), "* filter=trap`n")
+            Set-TestConfig $repo.Config "filter.trap.$Kind" "echo ran > '$($repo.Marker)'; cat #"
+            Assert-TrapWorks $repo status
+            Get-TrapDigest $repo | Should -Match 'Commits: 1 \| Uncommitted changes: 0'
+        }
+
+        It 'ignores hooks in <Where>' -ForEach @(@{ Where = '.git/hooks' }, @{ Where = 'core.hooksPath' }) {
+            $repo = New-TrapRepo "hooks-$($Where -replace '\W')"
+            $hooks = if ($Where -eq 'core.hooksPath') { Join-Path $repo.Path 'my-hooks' } else { Join-Path $repo.Git 'hooks' }
+            New-Item -ItemType Directory -Path $hooks -Force | Out-Null
+            New-MarkerScript (Join-Path $hooks 'post-index-change') $repo.Marker
+            if ($Where -eq 'core.hooksPath') { Set-TestConfig $repo.Config core.hooksPath my-hooks }
+            Assert-TrapWorks $repo status
+            Get-TrapDigest $repo | Should -Match 'Commits: 1 \| Uncommitted changes'
+        }
+
+        It 'does not check signatures with the program a folder names' {
+            $repo = New-TrapRepo 'signature'
+            $tree = Invoke-TestGit -C $repo.Path rev-parse 'HEAD^{tree}'
+            $commit = @(
+                "tree $tree"
+                'author Test <test@example.invalid> 1767225600 +0000'
+                'committer Test <test@example.invalid> 1767225600 +0000'
+                'gpgsig -----BEGIN PGP SIGNATURE-----'
+                ' '
+                ' AAAA'
+                ' -----END PGP SIGNATURE-----'
+                ''
+                'Signed commit'
+                ''
+            ) -join "`n"
+            $file = Join-Path $repo.Root 'commit.txt'
+            [IO.File]::WriteAllText($file, $commit)
+            Invoke-TestGit -C $repo.Path update-ref HEAD (Invoke-TestGit -C $repo.Path hash-object -t commit -w $file)
+            $program = Join-Path $repo.Git 'check'
+            New-MarkerScript $program $repo.Marker
+            Set-TestConfig $repo.Config gpg.program $program.Replace('\', '/')
+            Set-TestConfig $repo.Config log.showSignature true
+            Assert-TrapWorks $repo log, '-1'
+            Get-TrapDigest $repo | Should -Match '- Last commit: 2026-01-01 00:00:00 \+0000 Signed commit'
+        }
+
+        It 'does not fetch missing objects with the command a folder names' {
+            $repo = New-TrapRepo 'fetch'
+            Set-TestConfig $repo.Config core.repositoryformatversion 1
+            Set-TestConfig $repo.Config extensions.partialClone origin
+            Set-TestConfig $repo.Config remote.origin.promisor true
+            Set-TestConfig $repo.Config remote.origin.url 'ssh://example.invalid/project.git'
+            Set-TestConfig $repo.Config core.sshCommand "echo ran > '$($repo.Marker)' #"
+            [IO.File]::WriteAllText((Join-Path $repo.Git 'refs/heads/main'), ('1' * 40) + "`n")
+            Assert-TrapWorks $repo log, '-1'
+            Get-TrapDigest $repo | Should -Match '- Remote: ssh://example\.invalid/project\.git'
+        }
+
+        It 'does not open submodules, which bring their own settings' {
+            $repo = New-TrapRepo 'submodule'
+            $inner = Join-Path $repo.Path 'inner'
+            Invoke-TestGit init -q -b main $inner
+            Invoke-TestGit -C $inner -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m 'Inner'
+            Invoke-TestGit -C $repo.Path add inner
+            Invoke-TestGit -C $repo.Path -c user.name=Test -c user.email=test@example.invalid commit -q -m 'Second commit'
+            Set-TestConfig (Join-Path (Join-Path $inner '.git') 'config') core.fsmonitor "echo ran > '$($repo.Marker)' #"
+            Assert-TrapWorks $repo status
+            Get-TrapDigest $repo | Should -Match 'Commits: 2 \| Uncommitted changes: 0'
+        }
+
+        It 'runs nothing when every other program setting is a trap' {
+            $repo = New-TrapRepo 'rest'
+            $trap = "echo ran > '$($repo.Marker)' #"
+            [IO.File]::WriteAllText((Join-Path $repo.Path '.gitattributes'), "* diff=trap merge=trap`n")
+            $names = @(
+                'core.pager', 'pager.status', 'pager.log', 'pager.remote', 'pager.rev-list', 'pager.config', 'interactive.diffFilter'
+                'diff.external', 'diff.trap.textconv', 'diff.trap.command', 'merge.trap.driver', 'core.editor', 'sequence.editor'
+                'core.askPass', 'core.sshCommand', 'core.gitProxy', 'core.alternateRefsCommand', 'credential.helper'
+                'gpg.ssh.program', 'gpg.x509.program', 'gpg.ssh.defaultKeyCommand', 'uploadpack.packObjectsHook'
+                'remote.origin.uploadpack', 'remote.origin.receivepack', 'remote.origin.vcs', 'web.browser', 'help.browser'
+            )
+            foreach ($name in $names) { Set-TestConfig $repo.Config $name $trap }
+            foreach ($name in 'status', 'log', 'remote', 'rev-parse', 'rev-list', 'config') { Set-TestConfig $repo.Config "alias.$name" "!$trap" }
+            Set-TestConfig $repo.Config hook.trap.event post-index-change
+            Set-TestConfig $repo.Config hook.trap.command $trap
+            Set-TestConfig $repo.Config remote.origin.url 'https://example.invalid/project.git'
+            Set-TestConfig $repo.Config diff.ignoreSubmodules none
+            Set-TestConfig $repo.Config status.submoduleSummary true
+            Set-TestConfig $repo.Config trace2.eventTarget $repo.Marker
+            Set-TestConfig $repo.Config core.worktree '../../elsewhere'
+            $digest = Get-TrapDigest $repo
+            $digest | Should -Match '- Remote: https://example\.invalid/project\.git'
+            $digest | Should -Match '- Branch: main \| Commits: 1 \| Uncommitted changes: 1'
+            $digest | Should -Match '- Last commit: .* First commit'
+        }
+
+        It 'reads a linked worktree, whose settings live in another folder' {
+            $repo = New-TrapRepo 'linked'
+            $linkedRoot = Join-Path $TestDrive 'trap-linked-tree'
+            New-Item -ItemType Directory -Path $linkedRoot -Force | Out-Null
+            Invoke-TestGit -C $repo.Path worktree add -q -b side (Join-Path $linkedRoot 'project')
+            [IO.File]::WriteAllText((Join-Path $linkedRoot 'project/new.txt'), "new`n")
+            Set-TestConfig $repo.Config core.fsmonitor "echo ran > '$($repo.Marker)' #"
+            Invoke-TestGit -C (Join-Path $linkedRoot 'project') status | Out-Null
+            Test-Path -LiteralPath $repo.Marker | Should -BeTrue
+            Remove-Item -LiteralPath $repo.Marker
+            & $script -LocalRoot $linkedRoot -OutFile $out 6>$null
+            Test-Path -LiteralPath $repo.Marker | Should -BeFalse
+            [IO.File]::ReadAllText($out) | Should -Match '- Branch: side \| Commits: 1 \| Uncommitted changes: 1'
+        }
+    }
+
+    Context 'Git details' -Skip:(-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        BeforeAll {
+            function Invoke-TestGit {
+                $ErrorActionPreference = 'Continue'
+                git -c user.name=Test -c user.email=test@example.invalid @args 2>$null
+            }
+        }
+
+        It 'match what Git says for <Name>' -ForEach @(
+            @{ Name = 'packed refs'; Setup = { param($p) Invoke-TestGit -C $p pack-refs --all; Invoke-TestGit -C $p gc -q } }
+            @{ Name = 'a detached HEAD'; Setup = { param($p) Invoke-TestGit -C $p checkout -q --detach } }
+            @{ Name = 'a branch with a slash'; Setup = { param($p) Invoke-TestGit -C $p checkout -q -b feature/one } }
+            @{ Name = 'staged, changed, deleted and new files'; Setup = {
+                    param($p)
+                    [IO.File]::WriteAllText("$p/a.txt", "changed`n")
+                    Remove-Item -LiteralPath "$p/b.txt"
+                    [IO.File]::WriteAllText("$p/staged.txt", "x`n")
+                    Invoke-TestGit -C $p add staged.txt
+                    [IO.File]::WriteAllText("$p/new.txt", "x`n")
+                }
+            }
+            @{ Name = 'files left out by info/exclude and .gitignore'; Setup = {
+                    param($p)
+                    [IO.File]::WriteAllText("$p/.git/info/exclude", "*.log`n")
+                    [IO.File]::WriteAllText("$p/.gitignore", "*.tmp`n")
+                    foreach ($f in 'x.log', 'x.tmp', 'x.keep') { [IO.File]::WriteAllText("$p/$f", "x`n") }
+                }
+            }
+            @{ Name = 'CRLF files with core.autocrlf in the project'; Setup = {
+                    param($p)
+                    Invoke-TestGit -C $p config core.autocrlf true
+                    [IO.File]::WriteAllText("$p/a.txt", "one`r`ntwo`r`n")
+                }
+            }
+            @{ Name = 'a split index'; Setup = { param($p) Invoke-TestGit -C $p update-index --split-index; [IO.File]::WriteAllText("$p/new.txt", "x`n") } }
+        ) {
+            $root = Join-Path $TestDrive "details $([guid]::NewGuid())"
+            $path = Join-Path $root 'project'
+            New-Item -ItemType Directory -Path $path -Force | Out-Null
+            Invoke-TestGit init -q -b main $path
+            Invoke-TestGit -C $path config core.autocrlf false
+            foreach ($f in 'a', 'b', 'c') { [IO.File]::WriteAllText("$path/$f.txt", "one`ntwo`n") }
+            Invoke-TestGit -C $path add .
+            Invoke-TestGit -C $path commit -q -m 'First'
+            Invoke-TestGit -C $path commit -q --allow-empty -m 'Second'
+            & $Setup $path
+            $branch = Invoke-TestGit -C $path rev-parse --abbrev-ref HEAD
+            $dirty = @(Invoke-TestGit -C $path status --porcelain).Count
+            $last = Invoke-TestGit -C $path log -1 '--format=%ci %s'
+            & $script -LocalRoot $root -OutFile $out 6>$null
+            $digest = [IO.File]::ReadAllText($out)
+            $digest | Should -Match ([regex]::Escape("- Branch: $branch | Commits: 2 | Uncommitted changes: $dirty"))
+            $digest | Should -Match ([regex]::Escape("- Last commit: $last"))
+        }
+
+        It 'reads SHA-256 and shallow repositories' {
+            $root = Join-Path $TestDrive 'formats'
+            $long = Join-Path $root 'sha256'
+            New-Item -ItemType Directory -Path $long -Force | Out-Null
+            Invoke-TestGit init -q -b main --object-format=sha256 $long
+            Invoke-TestGit -C $long commit -q --allow-empty -m 'One'
+            Invoke-TestGit -C $long commit -q --allow-empty -m 'Two'
+            $source = ([uri](New-Item -ItemType Directory -Path (Join-Path $TestDrive 'formats-source')).FullName).AbsoluteUri
+            Invoke-TestGit init -q -b main (Join-Path $TestDrive 'formats-source')
+            1..3 | ForEach-Object { Invoke-TestGit -C (Join-Path $TestDrive 'formats-source') commit -q --allow-empty -m "Commit $_" }
+            Invoke-TestGit clone -q --depth 1 $source (Join-Path $root 'shallow')
+            & $script -LocalRoot $root -OutFile $out 6>$null
+            $digest = [IO.File]::ReadAllText($out)
+            $digest | Should -Match '(?s)### sha256.*Commits: 2 \| Uncommitted changes: 0.*### shallow'
+            $digest | Should -Match '(?s)### shallow.*Commits: 1 \| Uncommitted changes: 0'
+        }
+
+        It 'keep accents in commit messages and branch names' {
+            $root = Join-Path $TestDrive 'accents'
+            $path = Join-Path $root 'project'
+            New-Item -ItemType Directory -Path $path -Force | Out-Null
+            $word = "caf$([char]0xe9)"
+            Invoke-TestGit init -q -b $word $path
+            $file = Join-Path $TestDrive 'message.txt'
+            [IO.File]::WriteAllText($file, "Add $word")
+            Invoke-TestGit -C $path commit -q --allow-empty -F $file
+            & $script -LocalRoot $root -OutFile $out 6>$null
+            $digest = [IO.File]::ReadAllText($out)
+            $digest | Should -Match "- Branch: $word \|"
+            $digest | Should -Match "- Last commit: .* Add $word"
+        }
+
+        It 'are left out for a .git folder that is not a repository' {
+            $root = Join-Path $TestDrive 'not-a-repo'
+            New-Item -ItemType Directory -Path (Join-Path $root 'empty/.git'), (Join-Path $root 'file') -Force | Out-Null
+            [IO.File]::WriteAllText((Join-Path $root 'file/.git'), 'nothing here')
+            & $script -LocalRoot $root -OutFile $out 6>$null
+            $digest = [IO.File]::ReadAllText($out)
+            $digest | Should -Match '### empty'
+            $digest | Should -Not -Match '- Branch:'
+        }
+
+        It 'leave the project and the temporary folder as they were' {
+            $root = Join-Path $TestDrive 'untouched'
+            $path = Join-Path $root 'project'
+            New-Item -ItemType Directory -Path $path -Force | Out-Null
+            Invoke-TestGit init -q -b main $path
+            [IO.File]::WriteAllText("$path/a.txt", "one`n")
+            Invoke-TestGit -C $path add .
+            Invoke-TestGit -C $path commit -q -m 'First'
+            (Get-Item -LiteralPath "$path/a.txt").LastWriteTimeUtc = [datetime]'2026-01-01'
+            $before = Get-ChildItem -LiteralPath $path -Recurse -Force -File | Get-FileHash | ForEach-Object { "$($_.Path) $($_.Hash)" }
+            & $script -LocalRoot $root -OutFile $out 6>$null
+            $after = Get-ChildItem -LiteralPath $path -Recurse -Force -File | Get-FileHash | ForEach-Object { "$($_.Path) $($_.Hash)" }
+            $after | Should -Be $before
+            Get-ChildItem -Path ([IO.Path]::GetTempPath()) -Filter 'repo-digest-*' | Should -BeNullOrEmpty
+        }
+    }
+
     It 'can produce a short inventory without fetching content or publishing local details' {
         $root = Join-Path $TestDrive 'short'
         $sample = Join-Path $root 'project'

@@ -424,6 +424,117 @@ if ($roots.Count -gt 0) {
         }
     }
 
+    function Invoke-Git ([string[]] $Arguments) {
+        # Git's output, read as UTF-8, or nothing when the command fails. 'Continue' so git's
+        # stderr (no commits yet) is dropped, not thrown, on 5.1.
+        $ErrorActionPreference = 'Continue'
+        $savedEncoding = $null
+        try {
+            try {
+                $savedEncoding = [Console]::OutputEncoding
+                [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+            } catch { $savedEncoding = $null }
+            $text = @(& git @Arguments 2>$null)
+            [pscustomobject]@{ Out = $text; Ok = $LASTEXITCODE -eq 0 }
+        } finally {
+            if ($savedEncoding) { [Console]::OutputEncoding = $savedEncoding }
+        }
+    }
+
+    function Copy-GitFile ([string] $From, [string] $To, [string] $Name) {
+        # File.Copy keeps the index's time, which Git compares with the project's files.
+        $source = Join-Path $From $Name
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { return }
+        $target = Join-Path $To $Name
+        New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force | Out-Null
+        [IO.File]::Copy($source, $target, $true)
+    }
+
+    function Get-GitDetail ([string] $Folder) {
+        # The config in a project's .git can name programs for Git to run: a file monitor, hooks,
+        # filters, a signature checker, a fetch command, or another file that sets them. Unzipped
+        # projects bring their own, so Git never works from that config here. It gets a temporary
+        # Git folder instead: the project's HEAD, branch and index, a pointer to its objects, and
+        # the settings in $keep. Those only say how to read the repository and compare files.
+        $keep = 'core.repositoryformatversion', 'extensions.objectformat', 'extensions.refstorage', 'core.autocrlf',
+            'core.eol', 'core.filemode', 'core.ignorecase', 'core.symlinks', 'core.precomposeunicode', 'status.showuntrackedfiles'
+        $temp = Join-Path ([IO.Path]::GetTempPath()) "repo-digest-$([guid]::NewGuid())"
+        try {
+            $gitDir = Join-Path $Folder '.git'
+            if (Test-Path -LiteralPath $gitDir -PathType Leaf) {
+                # A linked worktree or a submodule. The file holds the path of its Git folder.
+                if ([IO.File]::ReadAllText($gitDir) -notmatch '^gitdir: ([^\r\n]+)') { return }
+                $gitDir = [IO.Path]::Combine($Folder, $Matches[1])
+            }
+            # A linked worktree has its own HEAD and index, and shares the rest.
+            $shared = $gitDir
+            $pointer = Join-Path $gitDir 'commondir'
+            if (Test-Path -LiteralPath $pointer -PathType Leaf) { $shared = [IO.Path]::Combine($gitDir, [IO.File]::ReadAllText($pointer).Trim()) }
+            # A project on this computer has no reason to send Git to another one.
+            if ($Folder -notmatch '^[\\/]{2}' -and @($gitDir, $shared) -match '^[\\/]{2}') { return }
+            if (-not (Test-Path -LiteralPath (Join-Path $gitDir 'HEAD') -PathType Leaf)) { return }
+
+            foreach ($name in 'objects/info', 'refs') { New-Item -ItemType Directory -Path (Join-Path $temp $name) -Force | Out-Null }
+            foreach ($name in 'HEAD', 'index') { Copy-GitFile -From $gitDir -To $temp -Name $name }
+            Get-ChildItem -LiteralPath $gitDir -Filter 'sharedindex.*' -File -Force | ForEach-Object { Copy-GitFile -From $gitDir -To $temp -Name $_.Name }
+            foreach ($name in 'packed-refs', 'shallow', 'info/exclude', 'info/attributes') { Copy-GitFile -From $shared -To $temp -Name $name }
+            $tables = Join-Path $shared 'reftable'
+            if (Test-Path -LiteralPath $tables -PathType Container) {
+                Get-ChildItem -LiteralPath $tables -File -Force | ForEach-Object { Copy-GitFile -From $shared -To $temp -Name "reftable/$($_.Name)" }
+            }
+            # The branch HEAD names, which may name another one.
+            $ref = 'HEAD'
+            foreach ($step in 1..5) {
+                $file = Join-Path $temp $ref
+                if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { break }
+                if ([IO.File]::ReadAllText($file) -notmatch '^ref: (refs/[^\s~^:?*\[\\]+)\s*$' -or $Matches[1] -match '\.\.') { break }
+                $ref = $Matches[1]
+                Copy-GitFile -From $shared -To $temp -Name $ref
+            }
+            $utf8 = [System.Text.UTF8Encoding]::new($false)
+            $objects = (Join-Path $shared 'objects')
+            if ([IO.Path]::DirectorySeparatorChar -eq '\') { $objects = $objects.Replace('\', '/') }
+            $objects = $objects.Replace('\', '\\').Replace('"', '\"').Replace("`n", '\n')
+            [IO.File]::WriteAllText((Join-Path $temp 'objects/info/alternates'), "`"$objects`"`n", $utf8)
+
+            # `git config --file` only prints a file's settings, and leaves out those it includes.
+            $config = Join-Path $temp 'config'
+            [IO.File]::WriteAllText($config, "[core]`n`tbare = false`n", $utf8)
+            $listed = Invoke-Git @("--git-dir=$temp", 'config', '--file', (Join-Path $shared 'config'), '--no-includes', '--null', '--list')
+            $remote = $null
+            $bare = $false
+            $settings = ''
+            foreach ($entry in ($listed.Out -join "`n") -split "`0") {
+                $key, $value = $entry -split "`n", 2
+                if ($key -ceq 'remote.origin.url' -and -not $remote) { $remote = $value }
+                if ($key -eq 'core.bare') { $bare = $value -in $null, 'true', 'yes', 'on', '1' }
+                # One plain word each, so a value cannot carry a second setting or a command.
+                if ($key -in $keep -and $value -match '\A\w+\z') {
+                    $section, $variable = $key -split '\.', 2
+                    $settings += "[$section]`n`t$variable = $value`n"
+                }
+            }
+            # Last, so it wins: a file monitor in your own Git settings would start and stay for the temporary folder.
+            $settings += "[core]`n`tfsmonitor = false`n"
+            [IO.File]::AppendAllText($config, $settings, $utf8)
+
+            # --no-optional-locks: status leaves the index alone. Submodules bring settings of their own, so they stay shut.
+            $base = "--git-dir=$temp", "--work-tree=$Folder", '--no-pager', '--no-optional-locks'
+            $status = if (-not $bare) { Invoke-Git ($base + 'status', '--porcelain', '--ignore-submodules=all') }
+            [pscustomobject]@{
+                Remote  = $remote
+                Branch  = (Invoke-Git ($base + 'rev-parse', '--abbrev-ref', 'HEAD')).Out -join ''
+                Last    = (Invoke-Git ($base + 'log', '-1', '--no-show-signature', '--format=%ci %s')).Out -join ''
+                Commits = (Invoke-Git ($base + 'rev-list', '--count', 'HEAD')).Out -join ''
+                Changes = if ($status -and $status.Ok) { $status.Out.Count } else { 'unknown' }
+            }
+        } catch {
+            Write-Verbose "No Git details for ${Folder}: $_"
+        } finally {
+            if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    }
+
     Write-Ink "[i] Local projects  $($projects.Count)" steel
     Add-Line "## Local repos ($($projects.Count))"
     Add-Line
@@ -443,21 +554,11 @@ if ($roots.Count -gt 0) {
 
         $files = @(Get-ProjectFile $repoPath)
 
-        if ($hasGit -and (Test-Path -LiteralPath (Join-Path $repoPath '.git'))) {
-            # 'Continue' so git's stderr (no remote, no commits yet) is dropped, not thrown, on 5.1.
-            $ErrorActionPreference = 'Continue'
-            try {
-                $remote = git -C $repoPath remote get-url origin 2>$null
-                $branch = git -C $repoPath rev-parse --abbrev-ref HEAD 2>$null
-                $last   = git -C $repoPath log -1 --format='%ci %s' 2>$null
-                $count  = git -C $repoPath rev-list --count HEAD 2>$null
-                $dirty  = @(git -C $repoPath status --porcelain 2>$null).Count
-            } finally {
-                $ErrorActionPreference = 'Stop'
-            }
-            if ($remote) { Add-Line "- Remote: $(Hide-UrlCredential $remote)" }
-            Add-Line "- Branch: $branch | Commits: $count | Uncommitted changes: $dirty"
-            if ($last) { Add-Line "- Last commit: $last" }
+        $git = if ($hasGit -and (Test-Path -LiteralPath (Join-Path $repoPath '.git'))) { Get-GitDetail $repoPath }
+        if ($git) {
+            if ($git.Remote) { Add-Line "- Remote: $(Hide-UrlCredential $git.Remote)" }
+            Add-Line "- Branch: $($git.Branch) | Commits: $($git.Commits) | Uncommitted changes: $($git.Changes)"
+            if ($git.Last) { Add-Line "- Last commit: $($git.Last)" }
         } else {
             $newest = $files | Sort-Object LastWriteTime -Descending | Select-Object -First 1
             if ($newest) { Add-Line "- Newest file: $($newest.LastWriteTime.ToString('yyyy-MM-dd')) ($($newest.Name))" }
