@@ -5,10 +5,12 @@
 ### Security
 
 - `Get-RepoDigest.ps1` no longer follows the Git settings inside the folders it scans. A full report ran Git with each project's own `.git/config`, which can name programs to start: a file monitor, hooks, filters, a signature checker or a fetch command. A downloaded folder could use that to run a command on your computer. Git now reads each project through a temporary Git folder without those settings. `-SummaryOnly` was not affected.
+- `Get-RepoDigest.ps1` no longer lets a folder on your computer send Git to another one. A project's `.git` file, `commondir` or `objects/info/alternates` could name a network path, and opening one can offer your Windows sign-in to that server. Such a project is listed without Git details.
 
 ### Changed
 
 - Changes inside submodules no longer count as uncommitted changes, because checking them means running Git with the submodule's settings. A project whose changes Git can't list shows `unknown` instead of 0.
+- Files that a project hides with `core.excludesFile` in its own `.git/config` now count as uncommitted changes, because that setting can name any file on your computer. `.gitignore`, `.git/info/exclude` and the `core.excludesFile` in your own Git settings still work.
 - The digest shows the remote URL as the project saved it, without `url.<base>.insteadOf` rewrites from your own Git settings.
 - The project page downloads one background image, for the theme in use, and downloads it as WebP. A first visit is about 1.3 MB smaller.
 

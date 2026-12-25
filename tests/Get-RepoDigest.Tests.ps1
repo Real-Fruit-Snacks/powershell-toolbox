@@ -417,14 +417,92 @@ Describe 'Get-RepoDigest' {
             Invoke-TestGit init -q -b main --object-format=sha256 $long
             Invoke-TestGit -C $long commit -q --allow-empty -m 'One'
             Invoke-TestGit -C $long commit -q --allow-empty -m 'Two'
-            $source = ([uri](New-Item -ItemType Directory -Path (Join-Path $TestDrive 'formats-source')).FullName).AbsoluteUri
-            Invoke-TestGit init -q -b main (Join-Path $TestDrive 'formats-source')
-            1..3 | ForEach-Object { Invoke-TestGit -C (Join-Path $TestDrive 'formats-source') commit -q --allow-empty -m "Commit $_" }
-            Invoke-TestGit clone -q --depth 1 $source (Join-Path $root 'shallow')
+            $source = Join-Path $TestDrive 'formats-source'
+            Invoke-TestGit init -q -b main $source
+            1..3 | ForEach-Object { Invoke-TestGit -C $source commit -q --allow-empty -m "Commit $_" }
+            # --depth needs an address. [uri] makes none from a Linux path.
+            Invoke-TestGit clone -q --depth 1 "file:///$($source.Replace('\', '/').TrimStart('/'))" (Join-Path $root 'shallow')
             & $script -LocalRoot $root -OutFile $out 6>$null
             $digest = [IO.File]::ReadAllText($out)
             $digest | Should -Match '(?s)### sha256.*Commits: 2 \| Uncommitted changes: 0.*### shallow'
             $digest | Should -Match '(?s)### shallow.*Commits: 1 \| Uncommitted changes: 0'
+        }
+
+        It 'count the changes in a worktree of a bare clone' {
+            $source = Join-Path $TestDrive 'bare-source'
+            $root = Join-Path $TestDrive 'bare-worktree'
+            New-Item -ItemType Directory -Path $root -Force | Out-Null
+            Invoke-TestGit init -q -b main $source
+            [IO.File]::WriteAllText("$source/a.txt", "one`n")
+            Invoke-TestGit -C $source add .
+            Invoke-TestGit -C $source commit -q -m 'First'
+            Invoke-TestGit clone -q --bare $source "$source.git"
+            Invoke-TestGit -C "$source.git" worktree add -q -b side (Join-Path $root 'project')
+            [IO.File]::WriteAllText("$root/project/a.txt", "changed`n")
+            [IO.File]::WriteAllText("$root/project/new.txt", "new`n")
+            & $script -LocalRoot $root -OutFile $out 6>$null
+            [IO.File]::ReadAllText($out) | Should -Match '- Branch: side \| Commits: 1 \| Uncommitted changes: 2'
+        }
+
+        It 'come from a project that borrows objects from another folder on this computer' {
+            $source = Join-Path $TestDrive 'lender'
+            $root = Join-Path $TestDrive 'borrowers'
+            New-Item -ItemType Directory -Path $root -Force | Out-Null
+            Invoke-TestGit init -q -b main $source
+            Invoke-TestGit -C $source commit -q --allow-empty -m 'First'
+            Invoke-TestGit clone -q --shared $source (Join-Path $root 'one')
+            Invoke-TestGit clone -q --shared (Join-Path $root 'one') (Join-Path $root 'two')
+            # An entry that leads back to its own folder.
+            [IO.File]::AppendAllText("$source/.git/objects/info/alternates", "# mine`n../objects`n")
+            & $script -LocalRoot $root -OutFile $out 6>$null
+            $digest = [IO.File]::ReadAllText($out)
+            $digest | Should -Match '(?s)### one.*Branch: main \| Commits: 1 \| Uncommitted changes: 0.*### two'
+            $digest | Should -Match '(?s)### two.*Branch: main \| Commits: 1 \| Uncommitted changes: 0'
+        }
+
+        It 'are left out when the objects may be on another computer: <Name>' -ForEach @(
+            @{ Name = 'slashes'; Entry = '//127.0.0.1/none/objects' }
+            @{ Name = 'backslashes'; Entry = '\\127.0.0.1\none\objects' }
+            @{ Name = 'an NT path'; Entry = '/??/UNC/127.0.0.1/none/objects' }
+            @{ Name = 'after a comment and a local folder'; Entry = "# mine`n../other`n//127.0.0.1/none/objects" }
+            @{ Name = 'in quotes'; Entry = '"//127.0.0.1/none/objects"' }
+            @{ Name = 'an escaped slash'; Entry = '"\057/127.0.0.1/none/objects"' }
+            @{ Name = 'after a UTF-16 mark'; Entry = "$([char]0xFF)$([char]0xFE)`n//127.0.0.1/none/objects" }
+            @{ Name = 'a name that is not UTF-8'; Entry = "../caf$([char]0xE9)" }
+            @{ Name = 'a drive without a slash'; Entry = 'C:objects' }
+        ) {
+            $root = Join-Path $TestDrive "borrowed $([guid]::NewGuid())"
+            $direct = Join-Path $root 'direct'
+            $nested = Join-Path $root 'nested'
+            foreach ($path in $direct, $nested) {
+                Invoke-TestGit init -q -b main $path
+                Invoke-TestGit -C $path commit -q --allow-empty -m 'First'
+            }
+            $far = [Text.Encoding]::GetEncoding('iso-8859-1').GetBytes("$Entry`n")
+            [IO.File]::WriteAllBytes("$direct/.git/objects/info/alternates", $far)
+            $near = Join-Path $TestDrive "near $([guid]::NewGuid())"
+            New-Item -ItemType Directory -Path "$near/info" -Force | Out-Null
+            [IO.File]::WriteAllBytes("$near/info/alternates", $far)
+            [IO.File]::WriteAllText("$nested/.git/objects/info/alternates", "$($near.Replace('\', '/'))`n")
+            & $script -LocalRoot $root -OutFile $out 6>$null
+            $digest = [IO.File]::ReadAllText($out)
+            $digest | Should -Match '(?s)### direct.*### nested'
+            $digest | Should -Not -Match '- Branch:'
+        }
+
+        It 'do not touch another computer that .git points to: <Target>' -ForEach @(
+            @{ Target = '//127.0.0.1/none/.git' }
+            @{ Target = '/??/UNC/127.0.0.1/none/.git' }
+        ) {
+            $root = Join-Path $TestDrive "pointers $([guid]::NewGuid())"
+            New-Item -ItemType Directory -Path "$root/file", "$root/folder/.git" -Force | Out-Null
+            [IO.File]::WriteAllText("$root/file/.git", "gitdir: $Target`n")
+            [IO.File]::WriteAllText("$root/folder/.git/HEAD", "ref: refs/heads/main`n")
+            [IO.File]::WriteAllText("$root/folder/.git/commondir", "$Target`n")
+            Mock Test-Path { $false } -ParameterFilter { "$LiteralPath" -match '127\.0\.0\.1' }
+            & $script -LocalRoot $root -OutFile $out 6>$null
+            Should -Invoke Test-Path -Times 0 -Exactly -ParameterFilter { "$LiteralPath" -match '127\.0\.0\.1' }
+            [IO.File]::ReadAllText($out) | Should -Not -Match '- Branch:'
         }
 
         It 'keep accents in commit messages and branch names' {
