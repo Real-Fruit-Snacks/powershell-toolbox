@@ -10,6 +10,7 @@
 
 - Changes inside submodules no longer count as uncommitted changes, because checking them means running Git with the submodule's settings. A project whose changes Git can't list shows `unknown` instead of 0.
 - The digest shows the remote URL as the project saved it, without `url.<base>.insteadOf` rewrites from your own Git settings.
+- The project page downloads one background image, for the theme in use, and downloads it as WebP. A first visit is about 1.3 MB smaller.
 
 ### Fixed
 

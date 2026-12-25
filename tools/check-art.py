@@ -38,6 +38,13 @@ def png(blob, size, label):
     require(pos == len(blob) and blob[-8:-4] == b"IEND" and zlib.decompress(image), label)
 
 
+def webp(blob, size, label):
+    # One lossy frame: the RIFF length, then the size in the VP8 frame header.
+    require(blob[:4] == b"RIFF" and blob[8:16] == b"WEBPVP8 " and blob[23:26] == b"\x9d\x01\x2a", label)
+    require(struct.unpack_from("<I", blob, 4)[0] + 8 == len(blob), f"{label} truncated")
+    require(struct.unpack_from("<HH", blob, 26) == size, f"{label} should be {size}")
+
+
 def icons():
     mark = ET.parse(DOCS / "icon.svg").getroot()
     require(mark.get("viewBox") == "0 0 64 64" and mark.find(SVG + "rect").get("rx") == "14",
@@ -88,8 +95,8 @@ def covers():
         still = ART / f"cover-{mode}-still.png"
         png(still.read_bytes(), (1200, 560), still.name)
         require('srcset="docs/assets/' + still.name + '"' in readme, f"README missing {still.name}")
-        bg = ART / f"afterglow-{mode}-static.png"
-        png(bg.read_bytes(), (1600, 800), bg.name)
+        bg = ART / f"afterglow-{mode}-static.webp"
+        webp(bg.read_bytes(), (1600, 800), bg.name)
     png((ART / "social-dark.png").read_bytes(), (1280, 640), "Social image")
     print("[ok] Both covers include the current toolbox. Page artwork and social PNG are intact.")
 
