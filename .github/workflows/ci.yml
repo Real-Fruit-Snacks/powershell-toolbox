@@ -10,9 +10,37 @@ on:
 permissions:
   contents: read
 
+# A newer push to a branch or pull request replaces the run in progress. main and releases always finish.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
+
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      scripts: ${{ steps.filter.outputs.scripts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # The script tests read no page art or styling. If only those changed, the art check is enough.
+      - name: Did anything the script tests read change?
+        id: filter
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          scripts=true
+          if changed=$(git diff --name-only "$BASE...HEAD") && [ -n "$changed" ]; then
+            echo "$changed"
+            grep -qvE '^docs/(assets|fonts)/|^docs/[^/]+\.(css|ico|js|png|svg|webmanifest)$' <<< "$changed" || scripts=false
+          fi
+          echo "scripts=$scripts" >> "$GITHUB_OUTPUT"
+
   test:
     name: ${{ matrix.os }} / ${{ matrix.shell }}
+    needs: changes
+    if: needs.changes.outputs.scripts == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -102,3 +130,16 @@ jobs:
         run: |
           python -m pip install --quiet -r tools/requirements.txt
           python tools/check-art.py
+
+  # One result for branch rules: skipped tests have no check of their own.
+  passed:
+    name: ci passed
+    if: always()
+    needs: [changes, test, art]
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          if grep -qE 'failure|cancelled' <<< "$RESULTS"; then exit 1; fi
