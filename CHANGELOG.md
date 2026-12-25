@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- `Get-RepoDigest.ps1` no longer follows the Git settings inside the folders it scans. A full report ran Git with each project's own `.git/config`, which can name programs to start: a file monitor, hooks, filters, a signature checker or a fetch command. A downloaded folder could use that to run a command on your computer. Git now reads each project through a temporary Git folder without those settings. `-SummaryOnly` was not affected.
+
+### Changed
+
+- Changes inside submodules no longer count as uncommitted changes, because checking them means running Git with the submodule's settings. A project whose changes Git can't list shows `unknown` instead of 0.
+- The digest shows the remote URL as the project saved it, without `url.<base>.insteadOf` rewrites from your own Git settings.
+
+### Fixed
+
+- Commit subjects and branch names keep their accents in Windows PowerShell 5.1.
+- A `.git` folder that isn't a repository no longer shows the details of a repository above it.
+
 ## v1.2.0 — 2026-12-14
 
 PowerShell Toolbox adds a short project inventory, clearer review confirmations and consistent exports. Try all three scripts with fictional projects on the new project page. The scripts ZIP now includes the offline guide.
