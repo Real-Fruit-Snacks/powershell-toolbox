@@ -275,12 +275,14 @@ Describe 'Get-RepoDigest' {
             [void]$other.AddScript({
                     param($Path)
                     $mutex = [Threading.Mutex]::new($false, 'rfs-test-gh-log')
-                    foreach ($round in 1..20) {
+                    # At least 20 rounds, and the last one only when gh has written its line.
+                    for ($round = 1; $round -gt 0; $round++) {
                         [void]$mutex.WaitOne()
                         try {
+                            $last = $round -eq 400 -or ($round -ge 20 -and [IO.File]::ReadAllText($Path) -match 'alpha-tool')
                             $file = [IO.File]::Open($Path, 'OpenOrCreate', 'ReadWrite', 'None')
                             try { Start-Sleep -Milliseconds 100 } finally { $file.Dispose() }
-                            if ($round -eq 20) { [IO.File]::AppendAllText($Path, "api the other call`n") }
+                            if ($last) { [IO.File]::AppendAllText($Path, "api the other call`n"); break }
                         } finally { $mutex.ReleaseMutex() }
                         Start-Sleep -Milliseconds 10
                     }
