@@ -77,6 +77,31 @@ Describe 'Get-RepoDigest' {
         @(Get-Content -LiteralPath $log | Where-Object { $_ -like 'api *' }).Count | Should -Be 4
     }
 
+    It 'makes every call with the gh of your session when that is <Kind>' -ForEach @(
+        @{ Kind = 'an alias' }, @{ Kind = 'a function' }, @{ Kind = 'an alias of a function' }
+    ) {
+        $stub = Join-Path (Join-Path $PSScriptRoot 'stub') 'gh.ps1'
+        $other = Join-Path $TestDrive 'another gh'
+        New-Item -ItemType Directory -Path $other -Force | Out-Null
+        Set-Content -Path (Join-Path $other 'gh.ps1') -Value "Write-Error 'the wrong gh'; exit 1"
+        $env:PATH = $other + [IO.Path]::PathSeparator + $env:PATH
+        try {
+            if ($Kind -eq 'an alias') {
+                Set-Alias -Name gh -Value $stub -Scope Global
+            } else {
+                $name = if ($Kind -eq 'a function') { 'gh' } else { 'Invoke-OwnGh' }
+                Set-Item "function:global:$name" { & $stub @args }.GetNewClosure()
+                if ($name -ne 'gh') { Set-Alias -Name gh -Value $name -Scope Global }
+            }
+            $warnings = & $script -GitHub -OutFile $out 3>&1 6>$null
+        } finally {
+            Remove-Item alias:gh, function:gh, function:Invoke-OwnGh -Force -ErrorAction SilentlyContinue
+        }
+        $warnings | Should -BeNullOrEmpty
+        @(Get-GhCalls $log | Where-Object { $_ -like 'api *' }).Count | Should -Be 4
+        [IO.File]::ReadAllText($out) | Should -Match '(?s)### test-owner/alpha-tool.*- Top level: src/, README.md.*Caf\u00e9'
+    }
+
     It 'treats a 404 as nothing to fetch, without a warning' {
         $warnings = & $script -GitHub -OutFile $out 3>&1 6>$null
         $warnings | Should -BeNullOrEmpty

@@ -299,13 +299,16 @@ function Get-GhError ($Result) {
 
 function Request-Gh ($Pool, [string[]] $Arguments) {
     # Runs Invoke-Gh beside this script. Receive-Gh waits for it and returns the same object.
+    # Without a pool, Receive-Gh makes the call itself.
+    if (-not $Pool) { return [pscustomobject]@{ Shell = $null; Handle = $null; Arguments = $Arguments } }
     $shell = [powershell]::Create()
     $shell.RunspacePool = $Pool
     [void]$shell.AddCommand('Invoke-Gh').AddArgument($Arguments)
-    [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke() }
+    [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Arguments = $Arguments }
 }
 
 function Receive-Gh ($Call) {
+    if (-not $Call.Shell) { return Invoke-Gh $Call.Arguments }
     try { $Call.Shell.EndInvoke($Call.Handle) | Select-Object -First 1 } finally { $Call.Shell.Dispose() }
 }
 
@@ -367,9 +370,20 @@ if ($GitHub) {
     $ahead = 4
     $started = 0
     $calls = [System.Collections.Generic.Queue[object]]::new()
-    $state = [initialsessionstate]::CreateDefault()
-    $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new('Invoke-Gh', ${function:Invoke-Gh}))
-    $pool = [runspacefactory]::CreateRunspacePool(1, 2 * $ahead, $state, $Host)
+    # The calls must reach the same gh as the list of repositories did. An alias goes along to the other sessions. A
+    # function may need more of this session than its own text, so with one the calls run here, one after the other.
+    $ownGh = Get-Command gh
+    $gh = $ownGh
+    while ($gh.CommandType -eq 'Alias') { $gh = $gh.ResolvedCommand }
+    $pool = $null
+    if ($gh.CommandType -in 'Application', 'ExternalScript') {
+        $state = [initialsessionstate]::CreateDefault()
+        $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new('Invoke-Gh', ${function:Invoke-Gh}))
+        if ($ownGh.CommandType -eq 'Alias') {
+            $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateAliasEntry]::new('gh', $gh.Source))
+        }
+        $pool = [runspacefactory]::CreateRunspacePool(1, 2 * $ahead, $state, $Host)
+    }
     # Invoke-Gh changes the console's encoding for each call and puts it back, which would disturb the other calls.
     # Changed here for all of them, it stays the same throughout.
     $savedEncoding = $null
@@ -381,7 +395,7 @@ if ($GitHub) {
             Write-Verbose "Console encoding left as is: $_"
             $savedEncoding = $null
         }
-        $pool.Open()
+        if ($pool) { $pool.Open() }
         foreach ($r in $repos) {
             if ($SummaryOnly) { break }
             for (; $started -lt $repos.Count -and $started -lt $i + $ahead; $started++) {
@@ -433,7 +447,7 @@ if ($GitHub) {
         }
     } finally {
         if ($savedEncoding) { [Console]::OutputEncoding = $savedEncoding }
-        $pool.Dispose()
+        if ($pool) { $pool.Dispose() }
     }
     if ($failed) { Write-Notice "$failed GitHub call(s) failed. The digest marks what couldn't be fetched." }
 }
