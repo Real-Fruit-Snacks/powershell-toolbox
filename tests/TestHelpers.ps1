@@ -1,7 +1,7 @@
 # Dot-sourced by every test file. Puts tests/stub/gh.ps1 first on PATH so the
 # scripts under test never reach the real gh or GitHub.
 $RepoRoot = Split-Path $PSScriptRoot -Parent
-$StubVars = 'RFS_TEST_FIXTURES', 'RFS_TEST_GH_LOG', 'RFS_TEST_AUTH', 'RFS_TEST_SCOPES', 'RFS_TEST_FAIL', 'NO_COLOR', 'RFS_THEME', 'RFS_PROJECTS'
+$StubVars = 'RFS_TEST_FIXTURES', 'RFS_TEST_GH_LOG', 'RFS_TEST_AUTH', 'RFS_TEST_SCOPES', 'RFS_TEST_FAIL', 'RFS_TEST_TOGETHER', 'NO_COLOR', 'RFS_THEME', 'RFS_PROJECTS'
 
 function Enter-StubGh {
     # RFS_PROJECTS points at a throwaway folder so nothing lands in your real ~/Projects.

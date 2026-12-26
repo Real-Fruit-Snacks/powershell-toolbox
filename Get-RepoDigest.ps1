@@ -297,6 +297,18 @@ function Get-GhError ($Result) {
     if ($text) { $text } else { "gh exited with code $($Result.ExitCode)" }
 }
 
+function Request-Gh ($Pool, [string[]] $Arguments) {
+    # Runs Invoke-Gh beside this script. Receive-Gh waits for it and returns the same object.
+    $shell = [powershell]::Create()
+    $shell.RunspacePool = $Pool
+    [void]$shell.AddCommand('Invoke-Gh').AddArgument($Arguments)
+    [pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke() }
+}
+
+function Receive-Gh ($Call) {
+    try { $Call.Shell.EndInvoke($Call.Handle) | Select-Object -First 1 } finally { $Call.Shell.Dispose() }
+}
+
 function Add-Readme ([string] $Text, [int] $Max) {
     Add-Line
     if ($Text) {
@@ -350,49 +362,78 @@ if ($GitHub) {
 
     $i = 0
     $failed = 0
-    foreach ($r in $repos) {
-        if ($SummaryOnly) { break }
-        $i++
-        Write-Ink "    $i/$($repos.Count)  $($r.nameWithOwner)" mute
-        Add-Line "### $($r.nameWithOwner)"
-        Add-Line
-        Add-Line "- URL: $($r.url)"
-        if ($r.description) { Add-Line "- Description: $($r.description)" }
-        $lang = if ($r.primaryLanguage) { $r.primaryLanguage.name } else { 'n/a' }
-        Add-Line "- Language: $lang | Private: $($r.isPrivate) | Fork: $($r.isFork) | Archived: $($r.isArchived) | Stars: $($r.stargazerCount)"
-        Add-Line "- Last push: $(Format-Pushed $r.pushedAt 'yyyy-MM-dd HH:mm') UTC"
-        $topics = @($r.repositoryTopics | Where-Object { $_ } | ForEach-Object { $_.name }) -join ', '
-        if ($topics) { Add-Line "- Topics: $topics" }
-
-        # A 404 means there is nothing to fetch (an empty repo, no README). Any other
-        # failure (rate limit, network, permissions) is reported, never shown as absent.
-        $tree = Invoke-Gh @('api', "repos/$($r.nameWithOwner)/contents")
-        if ($tree.ExitCode -eq 0) {
-            if ($tree.Out) {
-                $names = ConvertFrom-GhJson $tree.Out |
-                    ForEach-Object { if ($_.type -eq 'dir') { "$($_.name)/" } else { $_.name } }
-                Add-Line "- Top level: $($names -join ', ')"
+    # Each project takes two requests, and nearly all of the time goes into waiting for them. So the requests for the
+    # next few projects run at the same time. The report keeps its order.
+    $ahead = 4
+    $started = 0
+    $calls = [System.Collections.Generic.Queue[object]]::new()
+    $state = [initialsessionstate]::CreateDefault()
+    $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new('Invoke-Gh', ${function:Invoke-Gh}))
+    $pool = [runspacefactory]::CreateRunspacePool(1, 2 * $ahead, $state, $Host)
+    # Invoke-Gh changes the console's encoding for each call and puts it back, which would disturb the other calls.
+    # Changed here for all of them, it stays the same throughout.
+    $savedEncoding = $null
+    try {
+        try {
+            $savedEncoding = [Console]::OutputEncoding
+            [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        } catch {
+            Write-Verbose "Console encoding left as is: $_"
+            $savedEncoding = $null
+        }
+        $pool.Open()
+        foreach ($r in $repos) {
+            if ($SummaryOnly) { break }
+            for (; $started -lt $repos.Count -and $started -lt $i + $ahead; $started++) {
+                $api = "repos/$($repos[$started].nameWithOwner)"
+                $calls.Enqueue((Request-Gh $pool @('api', "$api/contents")))
+                $calls.Enqueue((Request-Gh $pool @('api', "$api/readme", '-H', 'Accept: application/vnd.github.raw')))
             }
-        } elseif (-not (Test-GhNotFound $tree)) {
-            $why = Get-GhError $tree
-            $failed++
-            Write-Notice "$($r.nameWithOwner): couldn't list its files: $why"
-            Add-Line "- Top level: (couldn't fetch: $why)"
-        }
+            $i++
+            Write-Ink "    $i/$($repos.Count)  $($r.nameWithOwner)" mute
+            Add-Line "### $($r.nameWithOwner)"
+            Add-Line
+            Add-Line "- URL: $($r.url)"
+            if ($r.description) { Add-Line "- Description: $($r.description)" }
+            $lang = if ($r.primaryLanguage) { $r.primaryLanguage.name } else { 'n/a' }
+            Add-Line "- Language: $lang | Private: $($r.isPrivate) | Fork: $($r.isFork) | Archived: $($r.isArchived) | Stars: $($r.stargazerCount)"
+            Add-Line "- Last push: $(Format-Pushed $r.pushedAt 'yyyy-MM-dd HH:mm') UTC"
+            $topics = @($r.repositoryTopics | Where-Object { $_ } | ForEach-Object { $_.name }) -join ', '
+            if ($topics) { Add-Line "- Topics: $topics" }
 
-        $readme = Invoke-Gh @('api', "repos/$($r.nameWithOwner)/readme", '-H', 'Accept: application/vnd.github.raw')
-        if ($readme.ExitCode -eq 0) {
-            Add-Readme -Max $MaxReadmeChars -Text $readme.Out
-        } elseif (Test-GhNotFound $readme) {
-            Add-Readme -Max $MaxReadmeChars -Text ''
-        } else {
-            $why = Get-GhError $readme
-            $failed++
-            Write-Notice "$($r.nameWithOwner): couldn't fetch its README: $why"
-            Add-Line
-            Add-Line "_README not fetched: $($why)_"
-            Add-Line
+            # A 404 means there is nothing to fetch (an empty repo, no README). Any other
+            # failure (rate limit, network, permissions) is reported, never shown as absent.
+            $tree = Receive-Gh $calls.Dequeue()
+            if ($tree.ExitCode -eq 0) {
+                if ($tree.Out) {
+                    $names = ConvertFrom-GhJson $tree.Out |
+                        ForEach-Object { if ($_.type -eq 'dir') { "$($_.name)/" } else { $_.name } }
+                    Add-Line "- Top level: $($names -join ', ')"
+                }
+            } elseif (-not (Test-GhNotFound $tree)) {
+                $why = Get-GhError $tree
+                $failed++
+                Write-Notice "$($r.nameWithOwner): couldn't list its files: $why"
+                Add-Line "- Top level: (couldn't fetch: $why)"
+            }
+
+            $readme = Receive-Gh $calls.Dequeue()
+            if ($readme.ExitCode -eq 0) {
+                Add-Readme -Max $MaxReadmeChars -Text $readme.Out
+            } elseif (Test-GhNotFound $readme) {
+                Add-Readme -Max $MaxReadmeChars -Text ''
+            } else {
+                $why = Get-GhError $readme
+                $failed++
+                Write-Notice "$($r.nameWithOwner): couldn't fetch its README: $why"
+                Add-Line
+                Add-Line "_README not fetched: $($why)_"
+                Add-Line
+            }
         }
+    } finally {
+        if ($savedEncoding) { [Console]::OutputEncoding = $savedEncoding }
+        $pool.Dispose()
     }
     if ($failed) { Write-Notice "$failed GitHub call(s) failed. The digest marks what couldn't be fetched." }
 }
