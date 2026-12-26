@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Report a vulnerability
-    url: https://github.com/Real-Fruit-Snacks/powershell-toolbox/security/advisories/new
-    about: Share technical details with the maintainers in private.
+  - name: Security concern
+    url: https://github.com/Real-Fruit-Snacks/powershell-toolbox/security/policy
+    about: Find a private reporting channel before sharing details.
