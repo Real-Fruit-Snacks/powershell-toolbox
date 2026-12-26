@@ -139,7 +139,11 @@ function Invoke-Gh {
     $savedPreference = $ErrorActionPreference
     # A function from a module or a closure goes by the preference of that module, and by the global one without it.
     $ghCommand = Get-Command gh -ErrorAction Ignore
-    if ($ghCommand -is [System.Management.Automation.AliasInfo]) { $ghCommand = $ghCommand.ResolvedCommand }
+    if ($ghCommand -is [System.Management.Automation.AliasInfo]) {
+        # Asking for the function loads its module. Asking for the alias alone does not.
+        $null = Get-Command $ghCommand.Definition -ErrorAction Ignore
+        $ghCommand = $ghCommand.ResolvedCommand
+    }
     $ghPreferences = @(
         Get-Variable ErrorActionPreference -Scope Global -ErrorAction Ignore
         if ($ghCommand -is [System.Management.Automation.FunctionInfo] -and $ghCommand.ScriptBlock.Module) {

@@ -234,6 +234,30 @@ Describe 'Invoke-Gh' {
         (& $module { $ErrorActionPreference }) | Should -Be $Preference
     }
 
+    It 'takes it for a failure in the first call too, which loads the module of the function, with <Preference> as its preference' -ForEach @(
+        @{ Preference = 'SilentlyContinue' }, @{ Preference = 'Stop' }
+    ) {
+        $folder = New-Item (Join-Path $TestDrive "$Preference/GhModule") -ItemType Directory
+        Set-Content (Join-Path $folder 'GhModule.psm1') @"
+`$ErrorActionPreference = '$Preference'
+function Invoke-ModuleGh { Write-Error 'API failure' }
+Export-ModuleMember -Function Invoke-ModuleGh
+"@
+        $saved = $env:PSModulePath
+        try {
+            $env:PSModulePath = "$(Split-Path $folder)$([IO.Path]::PathSeparator)$saved"
+            Set-Alias gh Invoke-ModuleGh
+            Get-Module GhModule | Should -BeNullOrEmpty
+            $result = Invoke-Gh @('auth', 'status')
+            Get-Module GhModule | Should -Not -BeNullOrEmpty
+        } finally {
+            $env:PSModulePath = $saved
+            Remove-Module GhModule -ErrorAction Ignore
+        }
+        $result.ExitCode | Should -Be 1
+        $result.Err | Should -Be 'API failure'
+    }
+
     It 'works without a global preference and does not make one' {
         Set-StrictMode -Version Latest
         $ErrorActionPreference = 'Stop'
@@ -264,7 +288,7 @@ Describe 'Invoke-Gh' {
         @($result.Err -split '\n').Trim() | Should -Be 'a note', 'another'
     }
 
-    It 'gives the reason of PowerShell when a program fails without a word' -Skip:($PSVersionTable.PSVersion.Major -lt 7) {
+    It 'gives the reason of PowerShell when a program fails without a word' -Skip:(-not (Test-Path variable:global:PSNativeCommandUseErrorActionPreference)) {
         $PSNativeCommandUseErrorActionPreference = $true
         function gh { if ($env:OS -eq 'Windows_NT') { cmd /c 'exit 4' } else { sh -c 'exit 4' } }
         $result = Invoke-Gh @('api', 'x')
