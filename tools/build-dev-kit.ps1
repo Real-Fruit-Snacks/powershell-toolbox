@@ -274,7 +274,7 @@ try {
         }
     }
 
-    # ---- the toolchain CI uses, which the kit doesn't bundle, with official offline installers
+    # ---- the toolchain CI uses, which the kit doesn't bundle, with official offline downloads
     $pwshVersion = $PSVersionTable.PSVersion.ToString()
     $winPs = Invoke-Checked powershell.exe @('-NoProfile', '-NonInteractive', '-Command', '$PSVersionTable.PSVersion.ToString()')
     $git = (Invoke-Checked git @('--version')) -replace '^git version ', ''
@@ -283,7 +283,7 @@ try {
     $gh = $versions.Gh
     $tools = @(
         [ordered]@{ Name = 'Windows PowerShell'; Version = $winPs; For = 'Running and testing. CI tests on it.'; Url = '' }
-        [ordered]@{ Name = 'PowerShell'; Version = $pwshVersion; For = 'Testing. CI tests on PowerShell 7 too.'; Url = "https://github.com/PowerShell/PowerShell/releases/download/v$pwshVersion/PowerShell-$pwshVersion-win-x64.msi" }
+        [ordered]@{ Name = 'PowerShell'; Version = $pwshVersion; For = 'Testing. CI tests on PowerShell 7 too.'; Url = "https://github.com/PowerShell/PowerShell/releases/download/v$pwshVersion/PowerShell-$pwshVersion-win-x64.zip" }
         [ordered]@{ Name = 'Python'; Version = $py.Version; For = "The art check. Any $want.x works: the wheels are for CPython $want."; Url = "https://www.python.org/ftp/python/$($py.Version)/python-$($py.Version)-amd64.exe" }
         [ordered]@{ Name = 'Git'; Version = $git; For = 'Optional. One test, and the git details in Get-RepoDigest.ps1 -Local.'; Url = "https://github.com/git-for-windows/git/releases/download/v$git/$gitFile" }
         [ordered]@{ Name = 'GitHub CLI'; Version = $gh; For = 'GitHub operations only. Local digests and tests work without it.'; Url = "https://github.com/cli/cli/releases/download/v$gh/gh_${gh}_windows_amd64.msi" }
@@ -314,7 +314,7 @@ try {
         '- `offline/setup.ps1`: sets up a PowerShell window to use them.'
         '- `offline/toolchain.psd1`: the versions and links below, for `setup.ps1`.'
     ) -join "`n"
-    $table = @('| Tool | Version | What for | Offline installer |', '|---|---|---|---|')
+    $table = @('| Tool | Version | What for | Offline download |', '|---|---|---|---|')
     foreach ($t in $tools) {
         $link = if ($t.Url) { "[$(Split-Path $t.Url -Leaf)]($($t.Url))" } else { 'Built into Windows 10 and 11, and Windows Server 2016 and later' }
         $table += "| $($t.Name) | $($t.Version) | $($t.For) | $link |"
