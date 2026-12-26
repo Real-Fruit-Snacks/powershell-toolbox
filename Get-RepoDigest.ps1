@@ -465,7 +465,7 @@ if ($roots.Count -gt 0) {
         $path = [IO.Path]::Combine($From, $Name)
         # A project that is itself on a network share is read as it is.
         if ($Project -match $unsafeName) { return $path }
-        if ($path -match $unsafeName) { throw "$From names $Name" }
+        if ($Name -match $unsafeName -or $path -match $unsafeName) { throw "$From names $Name" }
         $path = [IO.Path]::GetFullPath($path)
         if (-not $onWindows) { return $path }
         $folders = [Collections.Generic.Stack[string]]::new()
