@@ -9,10 +9,10 @@ CHANGELOG.md isn't "## v<Version> - <date>" (with an em dash), or has no summary
 before its first ### heading. The release workflow checks the summary before building a candidate.
 
 .PARAMETER Version
-The version without the v, such as 1.3.0.
+The version without the v, such as 1.3.1.
 
 .EXAMPLE
-pwsh ./tools/release-notes.ps1 -Version 1.3.0
+pwsh ./tools/release-notes.ps1 -Version 1.3.1
 #>
 #requires -Version 5.1
 [CmdletBinding()]

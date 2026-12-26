@@ -237,7 +237,7 @@ trap {
     }
     throw $_
 }
-if ($Version) { "$([IO.Path]::GetFileNameWithoutExtension($PSCommandPath)) v1.3.0"; return }
+if ($Version) { "$([IO.Path]::GetFileNameWithoutExtension($PSCommandPath)) v1.3.1"; return }
 if ($Help) {
     $helpText = Get-Help -Name $PSCommandPath -Full | Out-String -Width ([Math]::Max(40, (Get-DisplayWidth)))
     $helpText -replace '\x1b\[[0-9;]*m', ''
