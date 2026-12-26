@@ -5,9 +5,21 @@
 #   RFS_TEST_SCOPES    scope list printed by `gh auth status`
 #   RFS_TEST_FAIL      'list', 'archive' or 'delete' makes that call exit 1;
 #                      'api' makes every `gh api` call fail as it does when rate limited
+#   RFS_TEST_TOGETHER  a number: `gh api` answers only once this many of its calls have started
 $line = $args -join ' '
-if ($env:RFS_TEST_GH_LOG) { Add-Content -LiteralPath $env:RFS_TEST_GH_LOG -Value $line -WhatIf:$false }
+if ($env:RFS_TEST_GH_LOG) {
+    # The digest makes several calls at once. One at a time may write to the log.
+    $mutex = [Threading.Mutex]::new($false, 'rfs-test-gh-log')
+    [void]$mutex.WaitOne()
+    try { Add-Content -LiteralPath $env:RFS_TEST_GH_LOG -Value $line -WhatIf:$false } finally { $mutex.ReleaseMutex(); $mutex.Dispose() }
+}
 $fixtures = $env:RFS_TEST_FIXTURES
+if ($env:RFS_TEST_TOGETHER -and $line -match '^api ') {
+    for ($try = 0; @([IO.File]::ReadAllLines($env:RFS_TEST_GH_LOG) -like 'api *').Count -lt $env:RFS_TEST_TOGETHER; $try++) {
+        if ($try -ge 150) { Write-Error 'gh: the other calls did not start'; exit 1 }
+        Start-Sleep -Milliseconds 100
+    }
+}
 if ($env:RFS_TEST_FAIL -eq 'api' -and $line -match '^api ') {
     Write-Error 'gh: API rate limit exceeded for user ID 1. (HTTP 403)'
     exit 1

@@ -66,6 +66,17 @@ Describe 'Get-RepoDigest' {
         "$warnings" | Should -Match 'GitHub call\(s\) failed'
     }
 
+    It 'asks for several projects at once, and keeps their order and the console encoding' {
+        $env:RFS_TEST_TOGETHER = 4
+        $before = [Console]::OutputEncoding.WebName
+        $warnings = & $script -GitHub -OutFile $out 3>&1 6>$null
+        $warnings | Should -BeNullOrEmpty
+        [Console]::OutputEncoding.WebName | Should -Be $before
+        $digest = [IO.File]::ReadAllText($out)
+        $digest | Should -Match '(?s)### test-owner/alpha-tool.*- Top level: src/, README.md.*Caf\u00e9.*### test-owner/no-readme.*_No README found._'
+        @(Get-Content -LiteralPath $log | Where-Object { $_ -like 'api *' }).Count | Should -Be 4
+    }
+
     It 'treats a 404 as nothing to fetch, without a warning' {
         $warnings = & $script -GitHub -OutFile $out 3>&1 6>$null
         $warnings | Should -BeNullOrEmpty
