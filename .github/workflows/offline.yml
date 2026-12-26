@@ -7,7 +7,7 @@ on:
   workflow_call:
     inputs:
       version:
-        description: The version to name the downloads with, such as 1.2.0
+        description: The version to name the downloads with, such as 1.3.0
         type: string
         required: true
   push:

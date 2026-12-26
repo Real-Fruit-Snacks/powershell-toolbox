@@ -4,16 +4,16 @@ Each script works independently in Windows PowerShell 5.1 and PowerShell 7. Use 
 
 ## Check the download
 
-Get `powershell-toolbox-1.2.0-offline.zip` and `SHA256SUMS.txt` from [release v1.2.0](https://github.com/Real-Fruit-Snacks/powershell-toolbox/releases/tag/v1.2.0). Open PowerShell in your download folder. This comparison stops before extraction if the file differs.
+Get `powershell-toolbox-1.3.0-offline.zip` and `SHA256SUMS.txt` from [release v1.3.0](https://github.com/Real-Fruit-Snacks/powershell-toolbox/releases/tag/v1.3.0). Open PowerShell in your download folder. This comparison stops before extraction if the file differs.
 
 ```powershell
-$zip = 'powershell-toolbox-1.2.0-offline.zip'
+$zip = 'powershell-toolbox-1.3.0-offline.zip'
 $line = @(Get-Content .\SHA256SUMS.txt | Where-Object { ($_ -split '\s+')[-1].TrimStart('*') -eq $zip })
 if ($line.Count -ne 1 -or (Get-FileHash -Algorithm SHA256 $zip).Hash -ne ($line[0] -split '\s+')[0]) {
     throw 'Check the ZIP and the checksum list. Download the matching pair again.'
 }
 Expand-Archive -LiteralPath $zip -DestinationPath .\toolbox
-Set-Location .\toolbox\powershell-toolbox-1.2.0
+Set-Location .\toolbox\powershell-toolbox-1.3.0
 .\Get-RepoDigest.ps1 -Version
 ```
 
