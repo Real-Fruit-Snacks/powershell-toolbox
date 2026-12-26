@@ -331,7 +331,10 @@ function Receive-Gh ($Call) {
     try {
         # EndInvoke can't be interrupted. Waiting in short steps lets Ctrl+C through.
         while (-not $Call.Handle.AsyncWaitHandle.WaitOne(100)) { continue }
-        $Call.Shell.EndInvoke($Call.Handle) | Select-Object -First 1
+        $result = $Call.Shell.EndInvoke($Call.Handle) | Select-Object -First 1
+        # Without an exit code gh never ran, and the other session has the reason.
+        if ($null -eq $result.ExitCode) { $result.Err = "$($Call.Shell.Streams.Error)" }
+        $result
     } finally { $Call.Shell.Dispose() }
 }
 

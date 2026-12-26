@@ -210,6 +210,19 @@ Describe 'Get-RepoDigest' {
             Read-Report | Should -Be $expected
         }
 
+        It 'gives the reason when gh cannot run any more after the list' {
+            # Still found, but no longer a script that PowerShell can read.
+            $program = Join-Path $projects 'gh.ps1'
+            $stub = (Join-Path (Join-Path $PSScriptRoot 'stub') 'gh.ps1').Replace("'", "''")
+            [IO.File]::WriteAllText($program, "if (`$args[0] -eq 'repo') { [IO.File]::WriteAllText(`$PSCommandPath, '{') }; & '$stub' @args; exit `$LASTEXITCODE")
+            $env:PATH = $projects + [IO.Path]::PathSeparator + $env:PATH
+            (Get-Command gh).Source | Should -Be $program
+            $warnings = & $script -GitHub -OutFile $out 3>&1 6>$null
+            $warnings.Count | Should -Be 13
+            $warnings | Select-Object -First 12 | Should -BeLike "*: *$program*"
+            @(Read-Report) | Should -BeLike "* | (couldn't fetch: *$program*) | _README not fetched: *$program*_"
+        }
+
         It 'puts the console back after an error while other calls are running' {
             $env:RFS_TEST_TOGETHER = 8
             [IO.File]::WriteAllText((Join-Path $projects 'alpha/contents.json'), 'not JSON')
@@ -217,7 +230,7 @@ Describe 'Get-RepoDigest' {
             $before = [Console]::OutputEncoding
             try {
                 [Console]::OutputEncoding = [Text.Encoding]::ASCII
-                { & $script -GitHub -OutFile $out 6>$null } | Should -Throw
+                { & $script -GitHub -OutFile $out 6>$null } | Should -Throw '*JSON*'
                 $after = [Console]::OutputEncoding.WebName
             } finally {
                 [Console]::OutputEncoding = $before
@@ -256,7 +269,7 @@ Describe 'Get-RepoDigest' {
                 foreach ($call in $calls) { [void]$seen.Add($call.Shell) }
             }
             try {
-                { & $script -GitHub -OutFile $out 6>$null } | Should -Throw
+                { & $script -GitHub -OutFile $out 6>$null } | Should -Throw '*JSON*'
             } finally {
                 Remove-PSBreakpoint -Breakpoint $breakpoint
             }
