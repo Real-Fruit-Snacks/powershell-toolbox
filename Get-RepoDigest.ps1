@@ -156,11 +156,12 @@ function Invoke-Gh {
     param([Parameter(Mandatory, Position = 0)] [string[]] $Arguments)
     $savedPreference = $ErrorActionPreference
     # A function from a module or a closure goes by the preference of that module, and by the global one without it.
-    $command = Get-Command gh -ErrorAction Ignore
+    $ghCommand = Get-Command gh -ErrorAction Ignore
+    if ($ghCommand -is [System.Management.Automation.AliasInfo]) { $ghCommand = $ghCommand.ResolvedCommand }
     $preferences = @(
         Get-Variable ErrorActionPreference -Scope Global -ErrorAction Ignore
-        if ($command -is [System.Management.Automation.FunctionInfo] -and $command.ScriptBlock.Module) {
-            & $command.ScriptBlock.Module { Get-Variable ErrorActionPreference -Scope Script -ErrorAction Ignore }
+        if ($ghCommand -is [System.Management.Automation.FunctionInfo] -and $ghCommand.ScriptBlock.Module) {
+            & $ghCommand.ScriptBlock.Module { Get-Variable ErrorActionPreference -Scope Script -ErrorAction Ignore }
         }
     )
     $savedValues = @($preferences | ForEach-Object { $_.Value })
