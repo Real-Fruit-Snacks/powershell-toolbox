@@ -254,8 +254,9 @@ try {
     }
     $wheels = @(Get-ChildItem -LiteralPath $pyDir -Filter '*.whl' | Sort-Object Name)
     $normal = { param($n) ($n -replace '[-_.]+', '_').ToLowerInvariant() }
-    foreach ($pin in @(Get-Content -LiteralPath $requirements | Where-Object { $_ -match '^\s*[A-Za-z0-9_.-]+==' })) {
-        $name, $ver = $pin.Trim() -split '=='
+    # A pin's line ends with a backslash: its hashes, which pip checks, are on the lines below it.
+    foreach ($pin in @(Get-Content -LiteralPath $requirements | Where-Object { $_ -match '^[A-Za-z0-9_.-]+==[^\s;]+' } | ForEach-Object { $Matches[0] })) {
+        $name, $ver = $pin -split '=='
         if (-not ($wheels | Where-Object { (& $normal ($_.Name -split '-')[0]) -eq (& $normal $name) -and ($_.Name -split '-')[1] -eq $ver })) {
             throw "pip download left no wheel for $pin in $pyDir"
         }
