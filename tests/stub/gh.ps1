@@ -1,7 +1,7 @@
 # Stand-in for the gh CLI, first on PATH during tests. Never touches GitHub.
 #   RFS_TEST_FIXTURES  folder holding repos.json, contents.json, readme.md. A folder in it with a project's name
 #                      holds that project's own contents.json and readme.md. contents.error or readme.error there
-#                      is what gh says when that call fails
+#                      is what gh says when that call fails, and wait the number of seconds each of its calls takes
 #   RFS_TEST_GH_LOG    file that gets one line per call
 #   RFS_TEST_AUTH      'fail' makes `gh auth status` exit 1
 #   RFS_TEST_SCOPES    scope list printed by `gh auth status`
@@ -41,6 +41,8 @@ if ($env:RFS_TEST_FAIL -eq 'api' -and $line -match '^api ') {
 if ($line -match '^api repos/[^/]+/(?<name>[^/]+)/(?<what>contents|readme)') {
     $own = Join-Path $fixtures $Matches.name
     if (Test-Path -LiteralPath $own) {
+        $wait = Join-Path $own 'wait'
+        if (Test-Path -LiteralPath $wait) { Start-Sleep -Seconds (Get-Content -LiteralPath $wait) }
         $failure = Join-Path $own "$($Matches.what).error"
         if (Test-Path -LiteralPath $failure) { Write-Error (Get-Content -Raw -LiteralPath $failure); exit 1 }
         $file = if ($Matches.what -eq 'readme') { 'readme.md' } else { 'contents.json' }

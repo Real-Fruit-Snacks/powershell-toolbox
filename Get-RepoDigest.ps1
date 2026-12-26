@@ -315,7 +315,11 @@ function Request-Gh ($Pool, [string[]] $Arguments) {
 
 function Receive-Gh ($Call) {
     if (-not $Call.Shell) { return Invoke-Gh $Call.Arguments }
-    try { $Call.Shell.EndInvoke($Call.Handle) | Select-Object -First 1 } finally { $Call.Shell.Dispose() }
+    try {
+        # EndInvoke can't be interrupted. Waiting in short steps lets Ctrl+C through.
+        while (-not $Call.Handle.AsyncWaitHandle.WaitOne(100)) { continue }
+        $Call.Shell.EndInvoke($Call.Handle) | Select-Object -First 1
+    } finally { $Call.Shell.Dispose() }
 }
 
 function Add-Readme ([string] $Text, [int] $Max) {
@@ -376,19 +380,18 @@ if ($GitHub) {
     $ahead = 4
     $started = 0
     $calls = [System.Collections.Generic.Queue[object]]::new()
-    # The calls must reach the same gh as the list of repositories did. An alias goes along to the other sessions. A
-    # function may need more of this session than its own text, so with one the calls run here, one after the other.
-    $ownGh = Get-Command gh
-    $gh = $ownGh
-    while ($gh.CommandType -eq 'Alias') { $gh = $gh.ResolvedCommand }
-    $pool = $null
-    if ($gh.CommandType -in 'Application', 'ExternalScript') {
+    # The calls must reach the same gh as the list of repositories did. The other sessions get its full path, as they
+    # start in another folder and know no alias of yours. A function may need more of this session than its own text, so
+    # with one the calls run here, one after the other. It sees the variables of this script before yours: hence the
+    # long names.
+    $resolvedGh = Get-Command gh
+    while ($resolvedGh.CommandType -eq 'Alias') { $resolvedGh = $resolvedGh.ResolvedCommand }
+    $ghPool = $null
+    if ($resolvedGh.CommandType -in 'Application', 'ExternalScript') {
         $state = [initialsessionstate]::CreateDefault()
         $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new('Invoke-Gh', ${function:Invoke-Gh}))
-        if ($ownGh.CommandType -eq 'Alias') {
-            $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateAliasEntry]::new('gh', $gh.Source))
-        }
-        $pool = [runspacefactory]::CreateRunspacePool(1, 2 * $ahead, $state, $Host)
+        $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateAliasEntry]::new('gh', $resolvedGh.Source))
+        $ghPool = [runspacefactory]::CreateRunspacePool(1, 2 * $ahead, $state, $Host)
     }
     # Invoke-Gh changes the console's encoding for each call and puts it back, which would disturb the other calls.
     # Changed here for all of them, it stays the same throughout.
@@ -401,13 +404,13 @@ if ($GitHub) {
             Write-Verbose "Console encoding left as is: $_"
             $savedEncoding = $null
         }
-        if ($pool) { $pool.Open() }
+        if ($ghPool) { $ghPool.Open() }
         foreach ($r in $repos) {
             if ($SummaryOnly) { break }
             for (; $started -lt $repos.Count -and $started -lt $i + $ahead; $started++) {
-                $api = "repos/$($repos[$started].nameWithOwner)"
-                $calls.Enqueue((Request-Gh $pool @('api', "$api/contents")))
-                $calls.Enqueue((Request-Gh $pool @('api', "$api/readme", '-H', 'Accept: application/vnd.github.raw')))
+                $repoApi = "repos/$($repos[$started].nameWithOwner)"
+                $calls.Enqueue((Request-Gh $ghPool @('api', "$repoApi/contents")))
+                $calls.Enqueue((Request-Gh $ghPool @('api', "$repoApi/readme", '-H', 'Accept: application/vnd.github.raw')))
             }
             $i++
             Write-Ink "    $i/$($repos.Count)  $($r.nameWithOwner)" mute
@@ -452,13 +455,14 @@ if ($GitHub) {
             }
         }
     } finally {
-        if ($savedEncoding) { [Console]::OutputEncoding = $savedEncoding }
         # When the loop ends early, calls are left that nobody waits for.
         while ($calls.Count) {
             $call = $calls.Dequeue()
             if ($call.Shell) { $call.Shell.Dispose() }
         }
-        if ($pool) { $pool.Dispose() }
+        if ($ghPool) { $ghPool.Dispose() }
+        # Last, because a call that is stopped puts back the encoding it found.
+        if ($savedEncoding) { [Console]::OutputEncoding = $savedEncoding }
     }
     if ($failed) { Write-Notice "$failed GitHub call(s) failed. The digest marks what couldn't be fetched." }
 }

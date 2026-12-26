@@ -88,6 +88,38 @@ Describe 'Get-RepoDigest' {
                     "$name | $files | $readme"
                 }
             }
+            function New-GhProgram {
+                # Unlike the stub, which hands over text, a program writes bytes. These print the files of the projects,
+                # and a note on stderr, which is no failure.
+                if ($env:OS -eq 'Windows_NT') {
+                    [IO.File]::WriteAllText((Join-Path $projects 'gh.cmd'), (@(
+                                '@echo off'
+                                'if "%~1"=="repo" type "%~dp0repos.json"'
+                                'if not "%~1"=="api" exit /b 0'
+                                'echo a note 1>&2'
+                                'for /f "tokens=3,4 delims=/" %%a in ("%~2") do if "%%b"=="readme" (type "%~dp0%%a\readme.md") else type "%~dp0%%a\contents.json"'
+                                'exit /b 0'
+                            ) -join "`r`n"))
+                } else {
+                    $program = Join-Path $projects 'gh'
+                    [IO.File]::WriteAllText($program, (@(
+                                '#!/bin/sh'
+                                'here=$(dirname "$0")'
+                                '[ "$1" != api ] || echo "a note" >&2'
+                                'case "$1 $2" in'
+                                '    "repo list") cat "$here/repos.json" ;;'
+                                '    api*/readme) cat "$here/${2#repos/*/}.md" ;;'
+                                '    api*/contents) cat "$here/${2#repos/*/}.json" ;;'
+                                'esac'
+                            ) -join "`n"))
+                    chmod +x $program
+                }
+            }
+            function Get-AnswerCount {
+                $mutex = [Threading.Mutex]::new($false, 'rfs-test-gh-log')
+                [void]$mutex.WaitOne()
+                try { @(Get-GhCalls $log | Where-Object { $_ -like 'answer api *' }).Count } finally { $mutex.ReleaseMutex(); $mutex.Dispose() }
+            }
         }
         BeforeEach {
             # Every project has a file list and a README of its own. gh lists them in another order than the report,
@@ -146,28 +178,7 @@ Describe 'Get-RepoDigest' {
         }
 
         It 'reads the UTF-8 text of a real program during parallel calls, whatever the console uses' {
-            # Unlike the stub, which hands over text, a program writes bytes. These print the files made above.
-            if ($env:OS -eq 'Windows_NT') {
-                [IO.File]::WriteAllText((Join-Path $projects 'gh.cmd'), (@(
-                            '@echo off'
-                            'if "%~1"=="repo" type "%~dp0repos.json"'
-                            'if not "%~1"=="api" exit /b 0'
-                            'for /f "tokens=3,4 delims=/" %%a in ("%~2") do if "%%b"=="readme" (type "%~dp0%%a\readme.md") else type "%~dp0%%a\contents.json"'
-                            'exit /b 0'
-                        ) -join "`r`n"))
-            } else {
-                $program = Join-Path $projects 'gh'
-                [IO.File]::WriteAllText($program, (@(
-                            '#!/bin/sh'
-                            'here=$(dirname "$0")'
-                            'case "$1 $2" in'
-                            '    "repo list") cat "$here/repos.json" ;;'
-                            '    api*/readme) cat "$here/${2#repos/*/}.md" ;;'
-                            '    api*/contents) cat "$here/${2#repos/*/}.json" ;;'
-                            'esac'
-                        ) -join "`n"))
-                chmod +x $program
-            }
+            New-GhProgram
             $env:PATH = $projects + [IO.Path]::PathSeparator + $env:PATH
             (Get-Command gh).CommandType | Should -Be 'Application'
             $before = [Console]::OutputEncoding
@@ -181,6 +192,60 @@ Describe 'Get-RepoDigest' {
             $after | Should -Be 'us-ascii'
             $warnings | Should -BeNullOrEmpty
             Read-Report | Should -Be $expected
+        }
+
+        It 'uses the gh of a relative folder in PATH for every call when that is <Kind>' -ForEach @(@{ Kind = 'a script' }, @{ Kind = 'a program' }) {
+            if ($Kind -eq 'a program') { New-GhProgram } else {
+                $stub = Join-Path (Join-Path $PSScriptRoot 'stub') 'gh.ps1'
+                [IO.File]::WriteAllText((Join-Path $projects 'gh.ps1'), "& '$($stub.Replace("'", "''"))' @args; exit `$LASTEXITCODE")
+            }
+            $other = Join-Path $TestDrive 'another gh'
+            New-Item -ItemType Directory -Path $other -Force | Out-Null
+            Set-Content -Path (Join-Path $other 'gh.ps1') -Value "Write-Error 'the wrong gh'; exit 1"
+            $relative = Join-Path '.' (Split-Path $projects -Leaf)
+            $env:PATH = $relative, $other, $env:PATH -join [IO.Path]::PathSeparator
+            Push-Location -LiteralPath $TestDrive
+            try { $warnings = & $script -GitHub -OutFile $out 3>&1 6>$null } finally { Pop-Location }
+            $warnings | Should -BeNullOrEmpty
+            Read-Report | Should -Be $expected
+        }
+
+        It 'puts the console back after an error while other calls are running' {
+            $env:RFS_TEST_TOGETHER = 8
+            [IO.File]::WriteAllText((Join-Path $projects 'alpha/contents.json'), 'not JSON')
+            foreach ($name in 'bravo', 'charlie', 'delta') { [IO.File]::WriteAllText((Join-Path $projects "$name/wait"), '40') }
+            $before = [Console]::OutputEncoding
+            try {
+                [Console]::OutputEncoding = [Text.Encoding]::ASCII
+                { & $script -GitHub -OutFile $out 6>$null } | Should -Throw
+                $after = [Console]::OutputEncoding.WebName
+            } finally {
+                [Console]::OutputEncoding = $before
+            }
+            $after | Should -Be 'us-ascii'
+        }
+
+        It 'puts the console back when it is stopped, and does not wait for the calls that are running' {
+            $env:RFS_TEST_TOGETHER = 8
+            foreach ($name in $names) { [IO.File]::WriteAllText((Join-Path $projects "$name/wait"), '40') }
+            $run = [powershell]::Create()
+            [void]$run.AddScript('param($Path, $OutFile) & $Path -GitHub -OutFile $OutFile').AddArgument($script).AddArgument($out)
+            $before = [Console]::OutputEncoding
+            try {
+                [Console]::OutputEncoding = [Text.Encoding]::ASCII
+                [void]$run.BeginInvoke()
+                for ($try = 0; ($running = Get-AnswerCount) -lt 8 -and $try -lt 300; $try++) { Start-Sleep -Milliseconds 100 }
+                $watch = [Diagnostics.Stopwatch]::StartNew()
+                $run.Stop()
+                $seconds = $watch.Elapsed.TotalSeconds
+                $after = [Console]::OutputEncoding.WebName
+            } finally {
+                $run.Dispose()
+                [Console]::OutputEncoding = $before
+            }
+            $running | Should -Be 8
+            $after | Should -Be 'us-ascii'
+            $seconds | Should -BeLessThan 20
         }
 
         It 'leaves no call behind when it stops early' {
@@ -245,6 +310,7 @@ Describe 'Get-RepoDigest' {
 
     It 'makes every call with the gh of your session when that is <Kind>' -ForEach @(
         @{ Kind = 'an alias' }, @{ Kind = 'a function' }, @{ Kind = 'an alias of a function' }
+        @{ Kind = 'a function that reads your variables' }
     ) {
         $stub = Join-Path (Join-Path $PSScriptRoot 'stub') 'gh.ps1'
         $other = Join-Path $TestDrive 'another gh'
@@ -254,6 +320,12 @@ Describe 'Get-RepoDigest' {
         try {
             if ($Kind -eq 'an alias') {
                 Set-Alias -Name gh -Value $stub -Scope Global
+            } elseif ($Kind -eq 'a function that reads your variables') {
+                $gh = $pool = $api = $stub
+                Set-Item function:global:gh {
+                    if ($gh -ne $stub -or $pool -ne $stub -or $api -ne $stub) { throw 'The script hides a variable.' }
+                    & $gh @args
+                }
             } else {
                 $name = if ($Kind -eq 'a function') { 'gh' } else { 'Invoke-OwnGh' }
                 Set-Item "function:global:$name" { & $stub @args }.GetNewClosure()
