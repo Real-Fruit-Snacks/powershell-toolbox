@@ -140,18 +140,18 @@ function Invoke-Gh {
     # A function from a module or a closure goes by the preference of that module, and by the global one without it.
     $ghCommand = Get-Command gh -ErrorAction Ignore
     if ($ghCommand -is [System.Management.Automation.AliasInfo]) { $ghCommand = $ghCommand.ResolvedCommand }
-    $preferences = @(
+    $ghPreferences = @(
         Get-Variable ErrorActionPreference -Scope Global -ErrorAction Ignore
         if ($ghCommand -is [System.Management.Automation.FunctionInfo] -and $ghCommand.ScriptBlock.Module) {
             & $ghCommand.ScriptBlock.Module { Get-Variable ErrorActionPreference -Scope Script -ErrorAction Ignore }
         }
     )
-    $savedValues = @($preferences | ForEach-Object { $_.Value })
+    $savedGhPreferences = @($ghPreferences | ForEach-Object { $_.Value })
     $savedErrors = @($global:Error)
     $savedEncoding = $null
     try {
         $ErrorActionPreference = 'Continue'
-        foreach ($preference in $preferences) { $preference.Value = 'Continue' }
+        foreach ($ghPreference in $ghPreferences) { $ghPreference.Value = 'Continue' }
         try {
             $savedEncoding = [Console]::OutputEncoding
             [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -172,7 +172,7 @@ function Invoke-Gh {
     } finally {
         if ($savedEncoding) { [Console]::OutputEncoding = $savedEncoding }
         $ErrorActionPreference = $savedPreference
-        for ($i = 0; $i -lt $preferences.Count; $i++) { $preferences[$i].Value = $savedValues[$i] }
+        for ($i = 0; $i -lt $ghPreferences.Count; $i++) { $ghPreferences[$i].Value = $savedGhPreferences[$i] }
         $global:Error.Clear()
         $global:Error.AddRange($savedErrors)
     }
