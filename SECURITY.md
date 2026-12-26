@@ -1,8 +1,12 @@
 # Reporting a vulnerability
 
-Use [GitHub’s private reporting form](https://github.com/Real-Fruit-Snacks/powershell-toolbox/security/advisories/new). Include the script name, its `-Version` output, your PowerShell version and operating system. Show what happened with fictional repository names and the smallest input that reproduces it.
+Keep sensitive details private. Leave identifying information, logs and attachments out of public issues and pull requests. Leave out access tokens and real project names too.
 
-Please keep reports, logs, access tokens and real project names out of public issues. We aim to acknowledge private reports within seven days.
+Open the affected repository’s **Security** tab and choose [**Report a vulnerability**](https://github.com/Real-Fruit-Snacks/powershell-toolbox/security/advisories/new) if it’s available. Otherwise, [request a private contact](https://github.com/Real-Fruit-Snacks/.github/issues/new?template=contact.yml). That request is public, so leave out the details.
+
+Once you have a private channel, include the script name, its `-Version` output, your PowerShell version and operating system. Show what happened with fictional repository names and the smallest input that reproduces it.
+
+Expect an acknowledgement within seven days. Once the issue is confirmed, the maintainer will explain the planned fix or mitigation.
 
 ## What the scripts access
 
