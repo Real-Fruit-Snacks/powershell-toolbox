@@ -77,6 +77,153 @@ Describe 'Get-RepoDigest' {
         @(Get-Content -LiteralPath $log | Where-Object { $_ -like 'api *' }).Count | Should -Be 4
     }
 
+    Context '-GitHub with more projects than it asks for at once' {
+        BeforeAll {
+            function Read-Report {
+                # One line per project: its name, its file list, and its README or what the report says instead.
+                [IO.File]::ReadAllText($out) -split '(?m)^(?=### )' | Select-Object -Skip 1 | ForEach-Object {
+                    $name = [regex]::Match($_, '^### test-owner/(.*)').Groups[1].Value
+                    $files = [regex]::Match($_, '(?m)^- Top level: (.*)$').Groups[1].Value
+                    $readme = [regex]::Match($_, '(?m)^(?:# .*|_.*_)$').Value
+                    "$name | $files | $readme"
+                }
+            }
+        }
+        BeforeEach {
+            # Every project has a file list and a README of its own. gh lists them in another order than the report,
+            # which begins with the latest push.
+            $names = 'alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot'
+            $accents = "Caf$([char]0xe9) $([char]0x2014) $([char]0x65e5)$([char]0x672c)"
+            $projects = Join-Path $TestDrive "projects-$([guid]::NewGuid())"
+            $list = foreach ($i in 3, 0, 5, 1, 4, 2) {
+                $name = $names[$i]
+                New-Item -ItemType Directory -Path (Join-Path $projects $name) -Force | Out-Null
+                $files = @{ name = "$name-src"; type = 'dir' }, @{ name = "$name.txt"; type = 'file' }
+                [IO.File]::WriteAllText((Join-Path $projects "$name/contents.json"), (ConvertTo-Json -InputObject $files))
+                [IO.File]::WriteAllText((Join-Path $projects "$name/readme.md"), "# $name $accents`n")
+                @{
+                    name = $name; nameWithOwner = "test-owner/$name"; description = ''; url = "https://github.com/test-owner/$name"
+                    isPrivate = $false; isFork = $false; isArchived = $false; primaryLanguage = $null
+                    pushedAt = "2026-10-0$(9 - $i)T12:00:00Z"; stargazerCount = 0; repositoryTopics = $null
+                }
+            }
+            [IO.File]::WriteAllText((Join-Path $projects 'repos.json'), (ConvertTo-Json -InputObject @($list)))
+            $env:RFS_TEST_FIXTURES = $projects
+            $expected = $names | ForEach-Object { "$_ | $_-src/, $_.txt | # $_ $accents" }
+        }
+
+        It 'keeps their order, gives each its own files and README, and makes eight calls at once' {
+            $env:RFS_TEST_TOGETHER = 8
+            $warnings = & $script -GitHub -OutFile $out 3>&1 6>$null
+            $warnings | Should -BeNullOrEmpty
+            Read-Report | Should -Be $expected
+            $running = 0
+            $most = 0
+            $made = 0
+            foreach ($entry in Get-GhCalls $log) {
+                if ($entry -like 'api *') { $running++; $made++ } elseif ($entry -like 'answer api *') { $running-- }
+                $most = [math]::Max($most, $running)
+            }
+            $made | Should -Be 12
+            $most | Should -Be 8
+        }
+
+        It 'names a failed call at its own project only' {
+            $refused = 'gh: Resource not accessible by personal access token (HTTP 403)'
+            [IO.File]::WriteAllText((Join-Path $projects 'bravo/readme.error'), $refused)
+            [IO.File]::WriteAllText((Join-Path $projects 'delta/contents.error'), $refused)
+            [IO.File]::WriteAllText((Join-Path $projects 'echo/readme.error'), 'gh: Not Found (HTTP 404)')
+            $warnings = & $script -GitHub -OutFile $out 3>&1 6>$null
+            $expected[1] = "bravo | bravo-src/, bravo.txt | _README not fetched: $($refused)_"
+            $expected[3] = "delta | (couldn't fetch: $refused) | # delta $accents"
+            $expected[4] = 'echo | echo-src/, echo.txt | _No README found._'
+            Read-Report | Should -Be $expected
+            $warnings | ForEach-Object { "$_" } | Should -Be @(
+                "[!] test-owner/bravo: couldn't fetch its README: $refused"
+                "[!] test-owner/delta: couldn't list its files: $refused"
+                "[!] 2 GitHub call(s) failed. The digest marks what couldn't be fetched."
+            )
+        }
+
+        It 'reads the UTF-8 text of a real program during parallel calls, whatever the console uses' {
+            # Unlike the stub, which hands over text, a program writes bytes. These print the files made above.
+            if ($env:OS -eq 'Windows_NT') {
+                [IO.File]::WriteAllText((Join-Path $projects 'gh.cmd'), (@(
+                            '@echo off'
+                            'if "%~1"=="repo" type "%~dp0repos.json"'
+                            'if not "%~1"=="api" exit /b 0'
+                            'for /f "tokens=3,4 delims=/" %%a in ("%~2") do if "%%b"=="readme" (type "%~dp0%%a\readme.md") else type "%~dp0%%a\contents.json"'
+                            'exit /b 0'
+                        ) -join "`r`n"))
+            } else {
+                $program = Join-Path $projects 'gh'
+                [IO.File]::WriteAllText($program, (@(
+                            '#!/bin/sh'
+                            'here=$(dirname "$0")'
+                            'case "$1 $2" in'
+                            '    "repo list") cat "$here/repos.json" ;;'
+                            '    api*/readme) cat "$here/${2#repos/*/}.md" ;;'
+                            '    api*/contents) cat "$here/${2#repos/*/}.json" ;;'
+                            'esac'
+                        ) -join "`n"))
+                chmod +x $program
+            }
+            $env:PATH = $projects + [IO.Path]::PathSeparator + $env:PATH
+            (Get-Command gh).CommandType | Should -Be 'Application'
+            $before = [Console]::OutputEncoding
+            try {
+                [Console]::OutputEncoding = [Text.Encoding]::ASCII
+                $warnings = & $script -GitHub -OutFile $out 3>&1 6>$null
+                $after = [Console]::OutputEncoding.WebName
+            } finally {
+                [Console]::OutputEncoding = $before
+            }
+            $after | Should -Be 'us-ascii'
+            $warnings | Should -BeNullOrEmpty
+            Read-Report | Should -Be $expected
+        }
+    }
+
+    Context 'the stand-in for gh, with several calls at once' {
+        It 'reads its log only while no other call writes to it' {
+            $env:RFS_TEST_TOGETHER = 2
+            $other = [powershell]::Create()
+            [void]$other.AddScript({
+                    param($Path)
+                    $mutex = [Threading.Mutex]::new($false, 'rfs-test-gh-log')
+                    foreach ($round in 1..20) {
+                        [void]$mutex.WaitOne()
+                        try {
+                            $file = [IO.File]::Open($Path, 'OpenOrCreate', 'ReadWrite', 'None')
+                            try { Start-Sleep -Milliseconds 100 } finally { $file.Dispose() }
+                            if ($round -eq 20) { [IO.File]::AppendAllText($Path, "api the other call`n") }
+                        } finally { $mutex.ReleaseMutex() }
+                        Start-Sleep -Milliseconds 10
+                    }
+                    $mutex.Dispose()
+                }).AddArgument($log)
+            $writer = $other.BeginInvoke()
+            try {
+                $answer = gh api repos/test-owner/alpha-tool/contents 2>&1
+                $code = $LASTEXITCODE
+            } finally {
+                $other.EndInvoke($writer)
+                $other.Dispose()
+            }
+            "$answer" | Should -Match 'README\.md'
+            $code | Should -Be 0
+            @(Get-GhCalls $log)[-2, -1] | Should -Be 'api the other call', 'answer api repos/test-owner/alpha-tool/contents'
+        }
+
+        It 'fails a call that cannot read its log' {
+            $env:RFS_TEST_TOGETHER = 1
+            $env:RFS_TEST_GH_LOG = Join-Path $TestDrive 'no such folder/gh.log'
+            $answer = gh api repos/test-owner/alpha-tool/contents 2>&1
+            $LASTEXITCODE | Should -Be 1
+            "$answer" | Should -Match 'could not wait for the other calls'
+        }
+    }
+
     It 'makes every call with the gh of your session when that is <Kind>' -ForEach @(
         @{ Kind = 'an alias' }, @{ Kind = 'a function' }, @{ Kind = 'an alias of a function' }
     ) {
