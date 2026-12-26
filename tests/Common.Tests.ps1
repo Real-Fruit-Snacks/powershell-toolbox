@@ -206,6 +206,44 @@ Describe 'Invoke-Gh' {
         "$($errorsAfter[0])" | Should -Be 'from before'
     }
 
+    It 'takes it for a failure when the module of the function has <Preference> as its own preference, <When>' -ForEach @(
+        @{ Preference = 'SilentlyContinue'; When = 'set in a module' }
+        @{ Preference = 'Stop'; When = 'set in a module' }
+        @{ Preference = 'SilentlyContinue'; When = 'copied into a closure' }
+        @{ Preference = 'Stop'; When = 'copied into a closure' }
+    ) {
+        $module = if ($When -eq 'set in a module') {
+            New-Module { param($Value) $ErrorActionPreference = $Value } -ArgumentList $Preference
+        } else {
+            $ErrorActionPreference = $Preference
+            { }.GetNewClosure().Module
+        }
+        $ErrorActionPreference = 'Continue'
+        Set-Item function:gh $module.NewBoundScriptBlock({ Write-Error 'API failure' })
+        (& $module { $ErrorActionPreference }) | Should -Be $Preference
+        $result = Invoke-Gh @('api', 'x')
+        $result.ExitCode | Should -Be 1
+        $result.Err | Should -Be 'API failure'
+        (& $module { $ErrorActionPreference }) | Should -Be $Preference
+    }
+
+    It 'works without a global preference and does not make one' {
+        Set-StrictMode -Version Latest
+        $ErrorActionPreference = 'Stop'
+        Set-Item function:gh (New-Module { }).NewBoundScriptBlock({ Write-Error 'API failure' })
+        $saved = Get-Variable ErrorActionPreference -Scope Global
+        try {
+            Remove-Variable ErrorActionPreference -Scope Global
+            $result = Invoke-Gh @('api', 'x')
+            $after = Get-Variable ErrorActionPreference -Scope Global -ErrorAction Ignore
+        } finally {
+            Set-Variable ErrorActionPreference $saved.Value -Scope Global
+        }
+        $result.ExitCode | Should -Be 1
+        $result.Err | Should -Be 'API failure'
+        $after | Should -BeNullOrEmpty
+    }
+
     It 'takes an error with the id <Id> for a failure' -ForEach @(@{ Id = 'NativeCommandError' }, @{ Id = 'NativeCommandErrorFromWrapper' }) {
         function gh { Write-Error 'API failure' -ErrorId $Id }
         (Invoke-Gh @('api', 'x')).ExitCode | Should -Be 1
