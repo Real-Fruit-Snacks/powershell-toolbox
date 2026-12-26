@@ -144,8 +144,14 @@ function Invoke-Gh {
             Write-Verbose "Console encoding left as is: $_"
             $savedEncoding = $null
         }
+        # Only a program sets the exit code. A function or cmdlet named gh reports a failure with an error record. What
+        # a program writes to stderr arrives as error records as well, and those have an id of their own.
+        $global:LASTEXITCODE = 0
         $all = & gh @Arguments 2>&1
         $code = $LASTEXITCODE
+        if ($code -eq 0 -and @($all | Where-Object {
+                    $_ -is [System.Management.Automation.ErrorRecord] -and $_.FullyQualifiedErrorId -notlike 'NativeCommandError*'
+                }).Count) { $code = 1 }
     } finally {
         if ($savedEncoding) { [Console]::OutputEncoding = $savedEncoding }
         $ErrorActionPreference = $savedPreference

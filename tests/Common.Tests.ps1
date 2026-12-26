@@ -145,6 +145,11 @@ Describe 'Invoke-Gh' {
         Invoke-Expression (Import-ScriptFunction -Path (Join-Path $RepoRoot 'Get-RepoList.ps1') -Name 'Invoke-Gh')
         $log = Join-Path $TestDrive 'gh.log'
         Enter-StubGh -LogPath $log
+        function Invoke-Program ([int] $Code) {
+            # A real program that writes to both streams and ends with this code.
+            if ($env:OS -eq 'Windows_NT') { cmd /c "echo a note 1>&2& echo another 1>&2& echo answer& exit $Code" }
+            else { sh -c "echo a note >&2; echo another >&2; echo answer; exit $Code" }
+        }
     }
     AfterAll { Exit-StubGh }
 
@@ -162,6 +167,35 @@ Describe 'Invoke-Gh' {
         $r.Err | Should -Match '404'
         $r.Out | Should -BeNullOrEmpty
         $ErrorActionPreference | Should -Be 'Stop'
+    }
+
+    It 'takes an error of a function named gh for a failure, <When>' -ForEach @(
+        @{ When = 'after a program that worked'; Before = 0 }
+        @{ When = 'when no program ran before'; Before = $null }
+    ) {
+        Set-StrictMode -Version Latest
+        function gh { Write-Error 'API failure' }
+        if ($null -eq $Before) { Remove-Variable LASTEXITCODE -Scope Global -ErrorAction SilentlyContinue }
+        else { $global:LASTEXITCODE = $Before }
+        $result = Invoke-Gh @('api', 'x')
+        $result.ExitCode | Should -Be 1
+        $result.Err | Should -Be 'API failure'
+    }
+
+    It 'takes no exit code from before the call' {
+        function gh { 'answer' }
+        $global:LASTEXITCODE = 23
+        $result = Invoke-Gh @('api', 'x')
+        $result.ExitCode | Should -Be 0
+        $result.Out | Should -Be 'answer'
+    }
+
+    It 'goes by the exit code <Code> of a program, whatever it writes to stderr' -ForEach @(@{ Code = 0 }, @{ Code = 4 }) {
+        function gh { Invoke-Program $Code }
+        $result = Invoke-Gh @('api', 'x')
+        $result.ExitCode | Should -Be $Code
+        $result.Out.Trim() | Should -Be 'answer'
+        $result.Err | Should -Match 'a note'
     }
 }
 
