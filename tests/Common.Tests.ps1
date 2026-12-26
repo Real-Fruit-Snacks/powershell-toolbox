@@ -46,7 +46,7 @@ Describe 'Every script' {
     }
 
     It '<Name> prints help and version before looking for gh' -ForEach $scripts {
-        & $Path -Version | Should -BeExactly "$([IO.Path]::GetFileNameWithoutExtension($Name)) v1.2.0"
+        & $Path -Version | Should -BeExactly "$([IO.Path]::GetFileNameWithoutExtension($Name)) v1.3.0"
         & $Path -Help | Should -Match ([regex]::Escape($Name))
     }
 

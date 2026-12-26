@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v1.3.0 — 2026-12-25
+
+Scanning a folder you downloaded is safer. The digest no longer follows a project's own Git settings, which could run a command on your computer, and on Windows it no longer opens network paths that a project names. If you use `Get-RepoDigest.ps1 -Local` on projects from other people, update.
 
 ### Security
 

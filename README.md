@@ -11,7 +11,7 @@ List GitHub repos, build a digest and review each project
 
 ## Start locally
 
-Download the [scripts ZIP and checksums](https://github.com/Real-Fruit-Snacks/powershell-toolbox/releases/tag/v1.2.0).
+Download the [scripts ZIP and checksums](https://github.com/Real-Fruit-Snacks/powershell-toolbox/releases/tag/v1.3.0).
 [Verify the ZIP](docs/USAGE.md#check-the-download), extract it into a new folder and open that folder in Windows PowerShell 5.1 or PowerShell 7.
 
 ```powershell
