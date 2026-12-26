@@ -424,6 +424,23 @@ Describe 'Get-RepoDigest' {
             }
             @{ Name = 'a name in the index'; Details = 'unknown'; Setup = { Add-IndexName $p "$far/a.txt" } }
             @{ Name = 'a name in the index, with backslashes'; Details = 'unknown'; Setup = { Add-IndexName $p "$far/a.txt".Replace('/', '\') } }
+            @{ Name = 'a repository inside a Git folder written in capitals'; Details = '0'; Setup = {
+                    New-TestRepo "$p/.git/!a"
+                    Set-TestFile "$p/.git/!a/.git/commondir" "$far/.git`n"
+                    Invoke-TestGit -C $p config core.ignorecase false
+                    Rename-Item -LiteralPath "$p/.git" '.G' -Force
+                    Rename-Item -LiteralPath "$p/.G" '.GIT' -Force
+                }
+            }
+            @{ Name = 'a repository inside a .GIT folder in a tracked folder'; Details = '0'; Setup = {
+                    Set-TestFile "$p/sub/b.txt" "two`n"
+                    Invoke-TestGit -C $p add .
+                    Invoke-TestGit -C $p commit -q -m 'Second'
+                    New-TestRepo "$p/sub/.GIT/!a"
+                    Set-TestFile "$p/sub/.GIT/!a/.git/commondir" "$far/.git`n"
+                    Invoke-TestGit -C $p config core.ignorecase false
+                }
+            }
             @{ Name = 'the .git file of a submodule'; Details = '0'; Setup = {
                     New-TestRepo "$p/inner"
                     Add-Submodule $p inner
@@ -512,7 +529,7 @@ Describe 'Get-RepoDigest' {
             $opened | Should -Be 0 -Because 'the digest must not go where a project points'
             $digest = [IO.File]::ReadAllText($out)
             $digest | Should -Match '### project'
-            if ($Details -eq 'none') { $digest | Should -Not -Match '- Branch:' }
+            if ($Details -eq 'none') { $digest | Should -Not -Match '- Branch:'; $digest | Should -Match '- Git: not read' }
             else { $digest | Should -Match "- Branch: main \| Commits: \d \| Uncommitted changes: $Details" }
         }
 
