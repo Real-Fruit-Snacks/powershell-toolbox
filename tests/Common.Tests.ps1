@@ -182,6 +182,43 @@ Describe 'Invoke-Gh' {
         $result.Err | Should -Be 'API failure'
     }
 
+    It 'takes it for a failure with the global preference on <Preference> too, and leaves that and $Error alone' -ForEach @(
+        @{ Preference = 'SilentlyContinue' }, @{ Preference = 'Stop' }
+    ) {
+        # As from a module or a closure: this function does not see the preference that Invoke-Gh sets for itself.
+        Set-Item function:gh (New-Module { }).NewBoundScriptBlock({ Write-Error 'API failure' })
+        (Get-Command gh).CommandType | Should -Be 'Function'
+        $saved = $global:ErrorActionPreference
+        Write-Error 'from before' -ErrorAction SilentlyContinue
+        $errors = @($global:Error)
+        try {
+            $global:ErrorActionPreference = $Preference
+            $result = Invoke-Gh @('api', 'x')
+            $after = $global:ErrorActionPreference
+            $errorsAfter = @($global:Error)
+        } finally {
+            $global:ErrorActionPreference = $saved
+        }
+        $result.ExitCode | Should -Be 1
+        $result.Err | Should -Be 'API failure'
+        $after | Should -Be $Preference
+        $errorsAfter.Count | Should -Be $errors.Count
+        "$($errorsAfter[0])" | Should -Be 'from before'
+    }
+
+    It 'takes an error with the id <Id> for a failure' -ForEach @(@{ Id = 'NativeCommandError' }, @{ Id = 'NativeCommandErrorFromWrapper' }) {
+        function gh { Write-Error 'API failure' -ErrorId $Id }
+        (Invoke-Gh @('api', 'x')).ExitCode | Should -Be 1
+    }
+
+    It 'keeps to the message of the program when PowerShell adds one about the exit code' {
+        $PSNativeCommandUseErrorActionPreference = $true
+        function gh { Invoke-Program 4 }
+        $result = Invoke-Gh @('api', 'x')
+        $result.ExitCode | Should -Be 4
+        @($result.Err -split '\n').Trim() | Should -Be 'a note', 'another'
+    }
+
     It 'takes no exit code from before the call' {
         function gh { 'answer' }
         $global:LASTEXITCODE = 23

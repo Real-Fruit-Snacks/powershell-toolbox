@@ -137,9 +137,13 @@ function Invoke-Gh {
     [CmdletBinding()]
     param([Parameter(Mandatory, Position = 0)] [string[]] $Arguments)
     $savedPreference = $ErrorActionPreference
+    # A function from a module or a closure goes by the global preference. One that its module sets is out of reach.
+    $savedGlobalPreference = $global:ErrorActionPreference
+    $savedErrors = @($global:Error)
     $savedEncoding = $null
     try {
         $ErrorActionPreference = 'Continue'
+        $global:ErrorActionPreference = 'Continue'
         try {
             $savedEncoding = [Console]::OutputEncoding
             [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -148,20 +152,29 @@ function Invoke-Gh {
             $savedEncoding = $null
         }
         # Only a program sets the exit code. A function or cmdlet named gh reports a failure with an error record. What
-        # a program writes to stderr arrives as error records as well, and those have an id of their own.
+        # a program writes to stderr arrives as error records as well, with one of two ids. An id given to Write-Error
+        # never equals them: PowerShell adds a comma and the name of the command.
         $global:LASTEXITCODE = 0
         $all = & gh @Arguments 2>&1
         $code = $LASTEXITCODE
         if ($code -eq 0 -and @($all | Where-Object {
-                    $_ -is [System.Management.Automation.ErrorRecord] -and $_.FullyQualifiedErrorId -notlike 'NativeCommandError*'
+                    $_ -is [System.Management.Automation.ErrorRecord] -and
+                    $_.FullyQualifiedErrorId -notin 'NativeCommandError', 'NativeCommandErrorMessage'
                 }).Count) { $code = 1 }
     } finally {
         if ($savedEncoding) { [Console]::OutputEncoding = $savedEncoding }
         $ErrorActionPreference = $savedPreference
+        $global:ErrorActionPreference = $savedGlobalPreference
+        $global:Error.Clear()
+        $global:Error.AddRange($savedErrors)
     }
+    $records = @($all | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+    # PowerShell 7 can add a record about the exit code. It is left out when gh gave a message.
+    $messages = @($records | Where-Object { $_.FullyQualifiedErrorId -ne 'ProgramExitedWithNonZeroCode' })
+    if (-not $messages.Count) { $messages = $records }
     [pscustomobject]@{
         Out      = @($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) -join "`n"
-        Err      = @($all | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }) -join "`n"
+        Err      = @($messages | ForEach-Object { "$_" }) -join "`n"
         ExitCode = $code
     }
 }
