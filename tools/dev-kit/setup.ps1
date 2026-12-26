@@ -168,7 +168,7 @@ if (-not $found) {
         Write-Check missing "The art's Python packages: installing them from offline\python failed:`n$failed"
         $missing.Add('the art packages')
     } else {
-        $pins = @(Get-Content -LiteralPath $requirements | Where-Object { $_ -match '^\s*[A-Za-z0-9_.-]+==' } | ForEach-Object { $_.Trim() })
+        $pins = @(Get-Content -LiteralPath $requirements | Where-Object { $_ -match '^[A-Za-z0-9_.-]+==[^\s;]+' } | ForEach-Object { $Matches[0] })
         # No quotes in the code: Windows PowerShell 5.1 mangles quotes inside native arguments.
         $check = 'import importlib.metadata as m, sys; print(chr(32).join(a + 2 * chr(61) + m.version(a) for a in sys.argv[1:]))'
         $r = Invoke-Native $venvPython (@('-c', $check) + @($pins | ForEach-Object { ($_ -split '==')[0] }))
