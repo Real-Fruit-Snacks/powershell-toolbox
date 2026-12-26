@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v1.3.1 — 2026-12-26
+
+The digest of your GitHub projects is ready in about a quarter of the time. All three scripts also notice an error from a `gh` function of your own.
 
 ### Changed
 
