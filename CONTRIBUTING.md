@@ -12,7 +12,7 @@ Invoke-Pester ./tests
 python tools/check-art.py
 ```
 
-CI checks Windows PowerShell 5.1 and PowerShell 7 on Windows, plus PowerShell 7 on Ubuntu. The Pester suite uses [tests/stub/gh.ps1](tests/stub/gh.ps1) with fictional data. Tests should never need a GitHub account or real repository access.
+CI checks Windows PowerShell 5.1 and PowerShell 7 on Windows, plus PowerShell 7 on Ubuntu. The Pester suite also runs PSScriptAnalyzer over `tools` and `tests`, which has [its own rules](tests/PSScriptAnalyzerSettings.psd1). It uses [tests/stub/gh.ps1](tests/stub/gh.ps1) with fictional data. Tests should never need a GitHub account or real repository access.
 
 For offline development, use the Windows x64 developer ZIP on the [release page](https://github.com/Real-Fruit-Snacks/powershell-toolbox/releases/latest). Check its checksum before extracting. Open the kit root in a new PowerShell window, run `.\offline\setup.ps1` and follow `offline/README.md`. The kit contains modules, wheels and their licenses. Install PowerShell and Python separately.
 
