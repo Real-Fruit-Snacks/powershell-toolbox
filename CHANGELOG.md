@@ -5,7 +5,7 @@
 ### Security
 
 - `Get-RepoDigest.ps1` no longer follows the Git settings inside the folders it scans. A full report ran Git with each project's own `.git/config`, which can name programs to start: a file monitor, hooks, filters, a signature checker or a fetch command. A downloaded folder could use that to run a command on your computer. Git now reads each project through a temporary Git folder without those settings. `-SummaryOnly` was not affected.
-- On Windows, `Get-RepoDigest.ps1` no longer opens the network paths that a downloaded project names for Git. Opening one can offer your Windows sign-in to that server. A project could name one in its `.git` file, `commondir`, `objects/info/alternates` or index, and in any repository or submodule below it. If the project's own Git folder names a network path, goes through a link or has an unusual `alternates` file, the project is now listed without Git details. Git no longer looks into the repositories below a project.
+- On Windows, `Get-RepoDigest.ps1` no longer opens the network paths that a downloaded project names for Git. Opening one can offer your Windows sign-in to that server. A project could name one in its `.git` file, `commondir`, `objects/info/alternates` or index, and in any repository or submodule below it. If the project's own Git folder names a network path, goes through a link or has an unusual `alternates` file, the project is now listed without Git details. The digest says so in a line that starts with `Git: not read`. Git no longer looks into the repositories below a project.
 - Two cases are not covered. A project that is itself on a network share is read as it is, and a drive letter that you connected to a share counts as part of your computer.
 
 ### Changed

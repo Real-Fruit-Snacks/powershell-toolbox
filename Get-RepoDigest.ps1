@@ -448,10 +448,11 @@ if ($roots.Count -gt 0) {
     }
 
     # A project can name folders for Git to open, also on another computer, and opening one there can offer
-    # it your Windows sign-in. So three rules, instead of reading every name the way Git would:
+    # it your Windows sign-in. So four rules, instead of reading every name the way Git would:
     # 1. Git is only sent to plain local names, never through a link. Otherwise there are no Git details.
     # 2. Git never looks into a repository below the project. Get-ChangeCount leaves those folders out.
     # 3. Git doesn't compare files when the index holds a name that Git for Windows wouldn't write.
+    # 4. Optional Git features that take names from the project stay off. Get-GitDetail sets them last.
     $onWindows = $env:OS -eq 'Windows_NT'
     # \\server\share, \??\UNC\server\share, and C:name, which depends on the current folder.
     $unsafeName = '^[\\/]{2}|^[\\/]\?\?[\\/]|^[a-z]:(?![\\/])'
@@ -465,8 +466,8 @@ if ($roots.Count -gt 0) {
         # A project that is itself on a network share is read as it is.
         if ($Project -match $unsafeName) { return $path }
         if ($path -match $unsafeName) { throw "$From names $Name" }
-        if (-not $onWindows) { return $path }
         $path = [IO.Path]::GetFullPath($path)
+        if (-not $onWindows) { return $path }
         $folders = [Collections.Generic.Stack[string]]::new()
         for ($at = $path; $at -and -not $plainFolders.Contains($at); $at = [IO.Path]::GetDirectoryName($at)) { $folders.Push($at) }
         # From the drive down, so that nothing behind a link is opened.
@@ -693,12 +694,16 @@ if ($roots.Count -gt 0) {
                 }
             }
             # Last, so it wins: a file monitor in your own Git settings would start and stay for the temporary folder.
-            $settings += "[core]`n`tfsmonitor = false`n"
+            # Rule 4: the untracked cache in the index and the multi-pack index hold names of folders and packs.
+            $settings += "[core]`n`tfsmonitor = false`n`tuntrackedCache = false`n`tmultiPackIndex = false`n"
+            # Rule 2: otherwise a Git folder written as .GIT is an ordinary folder, and status looks inside it.
+            if ($onWindows) { $settings += "`tignorecase = true`n" }
             [IO.File]::AppendAllText($config, $settings, $utf8)
 
             # --no-optional-locks: status leaves the index alone. Submodules bring settings of their own, so they stay shut.
             $base = "--git-dir=$temp", "--work-tree=$Folder", '--no-pager', '--no-optional-locks'
             [pscustomobject]@{
+                NotRead = $false
                 Remote  = $remote
                 Branch  = (Invoke-Git ($base + 'rev-parse', '--abbrev-ref', 'HEAD')).Out -join ''
                 Last    = (Invoke-Git ($base + 'log', '-1', '--no-show-signature', '--format=%ci %s')).Out -join ''
@@ -707,6 +712,7 @@ if ($roots.Count -gt 0) {
             }
         } catch {
             Write-Verbose "No Git details for ${Folder}: $_"
+            [pscustomobject]@{ NotRead = $true }
         } finally {
             if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
         }
@@ -732,11 +738,12 @@ if ($roots.Count -gt 0) {
         $files = @(Get-ProjectFile $repoPath)
 
         $git = if ($hasGit -and (Test-Path -LiteralPath (Join-Path $repoPath '.git'))) { Get-GitDetail $repoPath }
-        if ($git) {
+        if ($git -and -not $git.NotRead) {
             if ($git.Remote) { Add-Line "- Remote: $(Hide-UrlCredential $git.Remote)" }
             Add-Line "- Branch: $($git.Branch) | Commits: $($git.Commits) | Uncommitted changes: $($git.Changes)"
             if ($git.Last) { Add-Line "- Last commit: $($git.Last)" }
         } else {
+            if ($git) { Add-Line '- Git: not read. Run the script with -Verbose to see why.' }
             $newest = $files | Sort-Object LastWriteTime -Descending | Select-Object -First 1
             if ($newest) { Add-Line "- Newest file: $($newest.LastWriteTime.ToString('yyyy-MM-dd')) ($($newest.Name))" }
         }
