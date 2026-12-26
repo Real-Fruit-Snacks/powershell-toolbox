@@ -447,6 +447,11 @@ if ($GitHub) {
         }
     } finally {
         if ($savedEncoding) { [Console]::OutputEncoding = $savedEncoding }
+        # When the loop ends early, calls are left that nobody waits for.
+        while ($calls.Count) {
+            $call = $calls.Dequeue()
+            if ($call.Shell) { $call.Shell.Dispose() }
+        }
         if ($pool) { $pool.Dispose() }
     }
     if ($failed) { Write-Notice "$failed GitHub call(s) failed. The digest marks what couldn't be fetched." }

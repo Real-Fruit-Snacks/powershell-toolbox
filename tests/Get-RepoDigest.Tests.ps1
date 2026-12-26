@@ -182,6 +182,25 @@ Describe 'Get-RepoDigest' {
             $warnings | Should -BeNullOrEmpty
             Read-Report | Should -Be $expected
         }
+
+        It 'leaves no call behind when it stops early' {
+            [IO.File]::WriteAllText((Join-Path $projects 'alpha/contents.json'), 'not JSON')
+            # Every time the script looks at its queue, this notes the calls in it.
+            $seen = [System.Collections.Generic.HashSet[object]]::new()
+            $breakpoint = Set-PSBreakpoint -Script $script -Variable calls -Mode Read -Action {
+                foreach ($call in $calls) { [void]$seen.Add($call.Shell) }
+            }
+            try {
+                { & $script -GitHub -OutFile $out 6>$null } | Should -Throw
+            } finally {
+                Remove-PSBreakpoint -Breakpoint $breakpoint
+            }
+            $seen.Count | Should -BeGreaterThan 6
+            $kept = @($seen | Where-Object {
+                    try { [void]$_.AddScript('1'); $true } catch { $_.Exception.InnerException -isnot [ObjectDisposedException] }
+                })
+            $kept.Count | Should -Be 0
+        }
     }
 
     Context 'the stand-in for gh, with several calls at once' {
