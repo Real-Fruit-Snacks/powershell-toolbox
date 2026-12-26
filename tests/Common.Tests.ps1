@@ -211,15 +211,22 @@ Describe 'Invoke-Gh' {
         @{ Preference = 'Stop'; When = 'set in a module' }
         @{ Preference = 'SilentlyContinue'; When = 'copied into a closure' }
         @{ Preference = 'Stop'; When = 'copied into a closure' }
+        @{ Preference = 'SilentlyContinue'; When = 'behind two aliases' }
+        @{ Preference = 'Stop'; When = 'behind two aliases' }
     ) {
-        $module = if ($When -eq 'set in a module') {
-            New-Module { param($Value) $ErrorActionPreference = $Value } -ArgumentList $Preference
-        } else {
+        $module = if ($When -eq 'copied into a closure') {
             $ErrorActionPreference = $Preference
             { }.GetNewClosure().Module
+        } else {
+            New-Module { param($Value) $ErrorActionPreference = $Value } -ArgumentList $Preference
         }
         $ErrorActionPreference = 'Continue'
-        Set-Item function:gh $module.NewBoundScriptBlock({ Write-Error 'API failure' })
+        $name = if ($When -eq 'behind two aliases') { 'Invoke-OtherGh' } else { 'gh' }
+        Set-Item "function:$name" $module.NewBoundScriptBlock({ Write-Error 'API failure' })
+        if ($name -ne 'gh') {
+            Set-Alias other-gh $name
+            Set-Alias gh other-gh
+        }
         (& $module { $ErrorActionPreference }) | Should -Be $Preference
         $result = Invoke-Gh @('api', 'x')
         $result.ExitCode | Should -Be 1
@@ -255,6 +262,20 @@ Describe 'Invoke-Gh' {
         $result = Invoke-Gh @('api', 'x')
         $result.ExitCode | Should -Be 4
         @($result.Err -split '\n').Trim() | Should -Be 'a note', 'another'
+    }
+
+    It 'gives the reason of PowerShell when a program fails without a word' -Skip:($PSVersionTable.PSVersion.Major -lt 7) {
+        $PSNativeCommandUseErrorActionPreference = $true
+        function gh { if ($env:OS -eq 'Windows_NT') { cmd /c 'exit 4' } else { sh -c 'exit 4' } }
+        $result = Invoke-Gh @('api', 'x')
+        $result.ExitCode | Should -Be 4
+        $result.Err | Should -Match 'non-zero exit code: 4'
+    }
+
+    It 'does not hide the variable that a function named gh reads' {
+        $command = 'answer'
+        function gh { $command }
+        (Invoke-Gh @('api', 'x')).Out | Should -Be 'answer'
     }
 
     It 'takes no exit code from before the call' {
