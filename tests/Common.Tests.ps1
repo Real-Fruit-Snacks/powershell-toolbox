@@ -55,8 +55,12 @@ Describe 'Every script' {
         $blocks.Count | Should -Be 1
     }
 
-    It 'pass PSScriptAnalyzer with the repo settings' -Skip:(-not (Get-Module -ListAvailable PSScriptAnalyzer)) {
-        $found = Invoke-ScriptAnalyzer -Path $RepoRoot -Settings (Join-Path $RepoRoot 'PSScriptAnalyzerSettings.psd1')
+    It '<What> pass PSScriptAnalyzer' -Skip:(-not (Get-Module -ListAvailable PSScriptAnalyzer)) -ForEach @(
+        @{ What = 'the scripts'; Folder = '.'; Recurse = $false; Settings = 'PSScriptAnalyzerSettings.psd1' }
+        @{ What = 'the tools'; Folder = 'tools'; Recurse = $true; Settings = 'PSScriptAnalyzerSettings.psd1' }
+        @{ What = 'the tests'; Folder = 'tests'; Recurse = $true; Settings = 'tests/PSScriptAnalyzerSettings.psd1' }
+    ) {
+        $found = Invoke-ScriptAnalyzer -Path (Join-Path $RepoRoot $Folder) -Recurse:$Recurse -Settings (Join-Path $RepoRoot $Settings)
         $found | ForEach-Object { "$($_.ScriptName):$($_.Line) $($_.RuleName) $($_.Message)" } | Should -BeNullOrEmpty
     }
 }
