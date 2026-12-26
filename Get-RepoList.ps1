@@ -137,13 +137,20 @@ function Invoke-Gh {
     [CmdletBinding()]
     param([Parameter(Mandatory, Position = 0)] [string[]] $Arguments)
     $savedPreference = $ErrorActionPreference
-    # A function from a module or a closure goes by the global preference. One that its module sets is out of reach.
-    $savedGlobalPreference = $global:ErrorActionPreference
+    # A function from a module or a closure goes by the preference of that module, and by the global one without it.
+    $command = Get-Command gh -ErrorAction Ignore
+    $preferences = @(
+        Get-Variable ErrorActionPreference -Scope Global -ErrorAction Ignore
+        if ($command -is [System.Management.Automation.FunctionInfo] -and $command.ScriptBlock.Module) {
+            & $command.ScriptBlock.Module { Get-Variable ErrorActionPreference -Scope Script -ErrorAction Ignore }
+        }
+    )
+    $savedValues = @($preferences | ForEach-Object { $_.Value })
     $savedErrors = @($global:Error)
     $savedEncoding = $null
     try {
         $ErrorActionPreference = 'Continue'
-        $global:ErrorActionPreference = 'Continue'
+        foreach ($preference in $preferences) { $preference.Value = 'Continue' }
         try {
             $savedEncoding = [Console]::OutputEncoding
             [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -164,7 +171,7 @@ function Invoke-Gh {
     } finally {
         if ($savedEncoding) { [Console]::OutputEncoding = $savedEncoding }
         $ErrorActionPreference = $savedPreference
-        $global:ErrorActionPreference = $savedGlobalPreference
+        for ($i = 0; $i -lt $preferences.Count; $i++) { $preferences[$i].Value = $savedValues[$i] }
         $global:Error.Clear()
         $global:Error.AddRange($savedErrors)
     }
